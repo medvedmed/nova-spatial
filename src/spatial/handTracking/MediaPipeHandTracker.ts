@@ -29,7 +29,8 @@ export class MediaPipeHandTracker {
     this.errorMessage = null;
 
     try {
-      const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+      const wasmPath = `${import.meta.env.BASE_URL}mediapipe/wasm`;
+      const vision = await FilesetResolver.forVisionTasks(wasmPath);
       try {
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: {
