@@ -8,6 +8,7 @@ import {
 import {
   WINDOW_CONSTRAINTS,
   type HandTrackingFrame,
+  type SpatialAICommand,
   type SpatialWindowState,
   type TrackingQuality,
 } from '../xr/types';
@@ -81,6 +82,7 @@ interface SpatialViewportProps {
   onTrackingQualityChange: (quality: TrackingQuality) => void;
   onActiveGestureChange: (label: string | null) => void;
   onNotify: (msg: string) => void;
+  onAICommand: (cmd: SpatialAICommand) => void;
 }
 
 interface HandMeshGroup {
@@ -104,6 +106,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   onTrackingQualityChange,
   onActiveGestureChange,
   onNotify,
+  onAICommand,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const webglHostRef = useRef<HTMLDivElement | null>(null);
@@ -572,6 +575,30 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       return best;
     };
 
+    const findGrabBarAtPoint = (
+      sx: number,
+      sy: number
+    ): { el: HTMLElement; windowId: string } | null => {
+      if (document.querySelector('.nova-search-sheet')) return null;
+      const grabEls = document.querySelectorAll<HTMLElement>('[data-grab-window-id]');
+      const padX = 18;
+      const padY = 18;
+      for (const el of grabEls) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (
+          sx >= rect.left - padX &&
+          sx <= rect.right + padX &&
+          sy >= rect.top - padY &&
+          sy <= rect.bottom + padY
+        ) {
+          const windowId = el.dataset.grabWindowId;
+          if (windowId) return { el, windowId };
+        }
+      }
+      return null;
+    };
+
     const findWindowNearPoint = (
       sx: number,
       sy: number,
@@ -670,14 +697,13 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         obj.scale.set(s, s, s);
       }
 
-      // 3. Hand tracking visualization + Vision Pro-style Tap/Drag state machine
+      // 3. Hand tracking visualization + Vision Pro-style Tap / Bottom-Bar-Only Move
       const handFrame = handFrameRef.current;
       const w = window.innerWidth;
       const h = window.innerHeight;
       const debugMode = showHandDebugRef.current;
       const now = performance.now();
 
-      // IMPORTANT: Never filter out hands by handedness.score (which is Left/Right certainty, not detection quality)
       const hands = handFrame?.hands ?? [];
 
       if (hands.length > 0) {
@@ -741,20 +767,21 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         const stableY = primary.stablePointer.y * h;
         const gs = gestureStateRef.current;
 
-        // Visual hover feedback for interactive buttons & windows
-        const hoveredBtn = gs.dragStarted
-          ? null
-          : findInteractiveAtPoint(sx, sy);
+        // Check bottom-middle grab bar FIRST (exclusive window move zone), then interactive controls
+        const hoveredGrab = gs.dragStarted ? null : findGrabBarAtPoint(sx, sy);
+        const hoveredBtn =
+          gs.dragStarted || hoveredGrab ? null : findInteractiveAtPoint(sx, sy);
+        const hoverVisualEl = hoveredGrab?.el ?? hoveredBtn;
 
-        if (prevHoveredBtnRef.current !== hoveredBtn) {
+        if (prevHoveredBtnRef.current !== hoverVisualEl) {
           clearHoveredButton();
-          if (hoveredBtn) {
-            hoveredBtn.setAttribute('data-hand-hover', 'true');
-            prevHoveredBtnRef.current = hoveredBtn;
+          if (hoverVisualEl) {
+            hoverVisualEl.setAttribute('data-hand-hover', 'true');
+            prevHoveredBtnRef.current = hoverVisualEl;
           }
         }
 
-        const nearWinId = findWindowNearPoint(sx, sy, 54);
+        const nearWinId = findWindowNearPoint(sx, sy, 44);
         if (prevHoveredRef.current !== nearWinId) {
           prevHoveredRef.current = nearWinId;
           setHoveredWindowId(nearWinId);
@@ -831,120 +858,110 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           gs.twoHandStartScale = null;
           gs.twoHandTargetId = null;
 
-          // C. Single-hand Pinch Tap (on release) vs 1:1 Pinch Drag (on >12px move)
+          // C. Single-hand Pinch: Move ONLY via bottom-middle grab bar; otherwise Tap buttons/search!
           if (primary.isPinching) {
             if (!gs.isPinchDown) {
-              // Rising edge: capture stabilized pre-pinch target before fingers shifted!
               gs.isPinchDown = true;
               gs.pinchStartMs = now;
               gs.pinchStartScreen = { x: sx, y: sy };
               gs.dragStarted = false;
               gs.grabbedId = null;
               gs.lastPinchScreen = { x: sx, y: sy };
-              gs.pendingClickEl =
-                findInteractiveAtPoint(stableX, stableY) ?? hoveredBtn;
-              gs.pendingGrabWinId =
-                findWindowNearPoint(stableX, stableY, 64) ??
-                nearWinId ??
-                (windowsRef.current.length === 1
-                  ? windowsRef.current[0].id
-                  : focusedRef.current);
-              navigator.vibrate?.(8);
-            } else {
-              const moveDist = Math.hypot(
-                sx - gs.pinchStartScreen.x,
-                sy - gs.pinchStartScreen.y
-              );
 
-              // Transition to 1:1 3D drag once fingers clearly move >12px
-              if (!gs.dragStarted && moveDist >= 12 && gs.pendingGrabWinId) {
-                gs.dragStarted = true;
+              const grabTarget =
+                findGrabBarAtPoint(stableX, stableY) ?? hoveredGrab;
+              if (grabTarget) {
+                // Caught the bottom-middle bar -> immediately lock for 1:1 3D moving!
+                gs.pendingGrabWinId = grabTarget.windowId;
                 gs.pendingClickEl = null;
-                gs.grabbedId = gs.pendingGrabWinId;
-                gs.lastPinchScreen = { x: sx, y: sy };
-                setGrabbedWindowId(gs.grabbedId);
-                callbacksRef.current.onFocusWindow(gs.grabbedId);
-                navigator.vibrate?.(10);
-              }
-
-              if (gs.dragStarted && gs.grabbedId && gs.lastPinchScreen) {
-                const rawDx = (sx - gs.lastPinchScreen.x) / w;
-                const rawDy = (sy - gs.lastPinchScreen.y) / h;
-                const dx = THREE.MathUtils.clamp(rawDx, -0.09, 0.09);
-                const dy = THREE.MathUtils.clamp(rawDy, -0.09, 0.09);
-                gs.lastPinchScreen = { x: sx, y: sy };
-
-                const win = windowsRef.current.find(
-                  (item) => item.id === gs.grabbedId
-                );
-                if (win) {
-                  // Exact 1:1 frustum projection at the window's depth!
-                  const depth =
-                    win.positioningMode === 'follow-me'
-                      ? Math.abs(win.followOffset.z)
-                      : Math.max(
-                          WINDOW_CONSTRAINTS.minDepth,
-                          new THREE.Vector3(
-                            win.position.x,
-                            win.position.y,
-                            win.position.z
-                          ).distanceTo(camera.position)
-                        );
-                  const visibleH =
-                    2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-                  const visibleW = visibleH * camera.aspect;
-
-                  if (win.positioningMode === 'follow-me') {
-                    const nextOffset = clampFollowOffset(
-                      {
-                        x: win.followOffset.x + dx * visibleW,
-                        y: win.followOffset.y - dy * visibleH,
-                        z: win.followOffset.z,
-                      },
-                      win
-                    );
-                    callbacksRef.current.onUpdateWindow(win.id, {
-                      followOffset: nextOffset,
-                    });
-                  } else {
-                    const moveRight = new THREE.Vector3();
-                    const moveUp = new THREE.Vector3();
-                    camera.getWorldDirection(forwardVec);
-                    moveRight.crossVectors(forwardVec, camera.up).normalize();
-                    moveUp.crossVectors(moveRight, forwardVec).normalize();
-
-                    const nextPos = new THREE.Vector3(
-                      win.position.x,
-                      win.position.y,
-                      win.position.z
-                    )
-                      .addScaledVector(moveRight, dx * visibleW)
-                      .addScaledVector(moveUp, -dy * visibleH);
-
-                    nextPos.x = THREE.MathUtils.clamp(nextPos.x, -4, 4);
-                    nextPos.y = THREE.MathUtils.clamp(nextPos.y, -1.8, 1.8);
-                    nextPos.z = THREE.MathUtils.clamp(nextPos.z, -4.5, -1.5);
-
-                    callbacksRef.current.onUpdateWindow(win.id, {
-                      position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
-                    });
-                  }
-                }
-                reportGesture('Pinch · Moving');
+                gs.dragStarted = true;
+                gs.grabbedId = grabTarget.windowId;
+                setGrabbedWindowId(grabTarget.windowId);
+                callbacksRef.current.onFocusWindow(grabTarget.windowId);
+                navigator.vibrate?.(12);
               } else {
-                reportGesture(
-                  gs.pendingClickEl ? 'Pinch · Release to Tap' : 'Pinch · Hold to Move'
-                );
+                // Anywhere else -> NEVER move the window; prepare clean button/search click!
+                gs.pendingGrabWinId = null;
+                gs.pendingClickEl =
+                  findInteractiveAtPoint(stableX, stableY) ?? hoveredBtn;
+                navigator.vibrate?.(8);
               }
+            } else if (gs.dragStarted && gs.grabbedId && gs.lastPinchScreen) {
+              const rawDx = (sx - gs.lastPinchScreen.x) / w;
+              const rawDy = (sy - gs.lastPinchScreen.y) / h;
+              const dx = THREE.MathUtils.clamp(rawDx, -0.09, 0.09);
+              const dy = THREE.MathUtils.clamp(rawDy, -0.09, 0.09);
+              gs.lastPinchScreen = { x: sx, y: sy };
+
+              const win = windowsRef.current.find(
+                (item) => item.id === gs.grabbedId
+              );
+              if (win) {
+                const depth =
+                  win.positioningMode === 'follow-me'
+                    ? Math.abs(win.followOffset.z)
+                    : Math.max(
+                        WINDOW_CONSTRAINTS.minDepth,
+                        new THREE.Vector3(
+                          win.position.x,
+                          win.position.y,
+                          win.position.z
+                        ).distanceTo(camera.position)
+                      );
+                const visibleH =
+                  2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+                const visibleW = visibleH * camera.aspect;
+
+                if (win.positioningMode === 'follow-me') {
+                  const nextOffset = clampFollowOffset(
+                    {
+                      x: win.followOffset.x + dx * visibleW,
+                      y: win.followOffset.y - dy * visibleH,
+                      z: win.followOffset.z,
+                    },
+                    win
+                  );
+                  callbacksRef.current.onUpdateWindow(win.id, {
+                    followOffset: nextOffset,
+                  });
+                } else {
+                  const moveRight = new THREE.Vector3();
+                  const moveUp = new THREE.Vector3();
+                  camera.getWorldDirection(forwardVec);
+                  moveRight.crossVectors(forwardVec, camera.up).normalize();
+                  moveUp.crossVectors(moveRight, forwardVec).normalize();
+
+                  const nextPos = new THREE.Vector3(
+                    win.position.x,
+                    win.position.y,
+                    win.position.z
+                  )
+                    .addScaledVector(moveRight, dx * visibleW)
+                    .addScaledVector(moveUp, -dy * visibleH);
+
+                  nextPos.x = THREE.MathUtils.clamp(nextPos.x, -4, 4);
+                  nextPos.y = THREE.MathUtils.clamp(nextPos.y, -1.8, 1.8);
+                  nextPos.z = THREE.MathUtils.clamp(nextPos.z, -4.5, -1.5);
+
+                  callbacksRef.current.onUpdateWindow(win.id, {
+                    position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+                  });
+                }
+              }
+              reportGesture('Bottom Bar · Moving');
+            } else {
+              reportGesture(
+                gs.pendingClickEl ? 'Release Pinch to Click' : 'Pinch'
+              );
             }
           } else {
-            // Falling edge: execute Pinch Tap if released cleanly without dragging
+            // Falling edge: fire button/search click cleanly on release
             if (gs.isPinchDown) {
               const heldMs = now - gs.pinchStartMs;
               if (
                 !gs.dragStarted &&
-                heldMs >= 35 &&
-                heldMs <= 700 &&
+                heldMs >= 30 &&
+                heldMs <= 850 &&
                 gs.pendingClickEl
               ) {
                 const target = gs.pendingClickEl;
@@ -954,8 +971,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
                   target.click();
                 }
                 navigator.vibrate?.(14);
-                gs.transientLabel = 'Pinch · Tapped';
-                gs.transientLabelUntilMs = now + 700;
+                gs.transientLabel = 'Clicked';
+                gs.transientLabelUntilMs = now + 650;
               }
               if (gs.grabbedId) {
                 setGrabbedWindowId(null);
@@ -970,25 +987,25 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
             if (now < gs.transientLabelUntilMs && gs.transientLabel) {
               reportGesture(gs.transientLabel);
+            } else if (hoveredGrab) {
+              reportGesture('Pinch Bottom Bar to Move');
             } else if (primary.gesture === 'open-palm') {
               reportGesture('Open Palm · Hold for Dock');
-            } else if (primary.pinchStrength > 0.55) {
-              reportGesture('Ready to Pinch');
             } else if (hoveredBtn) {
-              reportGesture('Pinch to Tap');
+              reportGesture('Pinch to Click');
             } else {
               reportGesture(null);
             }
           }
         }
 
-        // Direct DOM cursor + live pinch ring meter update (zero React re-renders)
+        // Direct DOM cursor + live pinch ring meter update
         const cursorEl = cursorElRef.current;
         if (cursorEl) {
           cursorEl.style.display = 'flex';
           cursorEl.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
           cursorEl.classList.toggle('is-pinching', primary.isPinching);
-          cursorEl.classList.toggle('is-interactive', Boolean(hoveredBtn));
+          cursorEl.classList.toggle('is-interactive', Boolean(hoverVisualEl));
         }
         const ringEl = cursorRingRef.current;
         if (ringEl) {
@@ -1259,6 +1276,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             onPointerMoveStart={handleWindowPointerMoveStart}
             onPointerResizeStart={handleWindowPointerResizeStart}
             onAppStateChange={(id, appState) => onUpdateWindow(id, { appState })}
+            onAICommand={onAICommand}
           />,
           targetEl,
           win.id

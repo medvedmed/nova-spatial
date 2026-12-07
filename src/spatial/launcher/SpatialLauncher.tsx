@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Globe,
   Film,
+  Sparkles,
   BookmarkCheck,
   FolderSync,
   SwitchCamera,
@@ -51,6 +52,18 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
       aria-label="NOVA Spatial Launcher"
     >
       <div className="nova-launcher-group">
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={() => onLaunchApp('ai')}
+          title="Open NOVA AI Assistant"
+        >
+          <span className="nova-dock-icon is-ai">
+            <Sparkles size={18} />
+          </span>
+          <span className="nova-dock-label">NOVA AI</span>
+        </button>
+
         <button
           type="button"
           className="nova-dock-item"

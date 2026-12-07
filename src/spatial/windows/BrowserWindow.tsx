@@ -129,11 +129,38 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
   const [reloadKey, setReloadKey] = useState(0);
   const [iframeLoadError, setIframeLoadError] = useState(false);
   const nativeInputRef = useRef<HTMLInputElement | null>(null);
+  const lastExternalUrlRef = useRef<string>(normalizedInitial);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const canGoBack = activeTab.historyIndex > 0;
   const canGoForward = activeTab.historyIndex < activeTab.history.length - 1;
   const embedBlocked = isLikelyEmbedBlocked(activeTab.url) || iframeLoadError;
+
+  React.useEffect(() => {
+    if (
+      normalizedInitial &&
+      normalizedInitial !== lastExternalUrlRef.current &&
+      normalizedInitial !== activeTab.url
+    ) {
+      lastExternalUrlRef.current = normalizedInitial;
+      setIframeLoadError(false);
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.id !== activeTab.id) return tab;
+          const truncated = tab.history.slice(0, tab.historyIndex + 1);
+          const nextHistory = [...truncated, normalizedInitial].slice(-15);
+          return {
+            ...tab,
+            url: normalizedInitial,
+            title: labelForUrl(normalizedInitial),
+            history: nextHistory,
+            historyIndex: nextHistory.length - 1,
+          };
+        })
+      );
+      setDraftQuery(normalizedInitial === 'nova://start' ? '' : normalizedInitial);
+    }
+  }, [normalizedInitial, activeTab.id, activeTab.url]);
 
   const commitNavigation = (targetUrl: string) => {
     setIframeLoadError(false);

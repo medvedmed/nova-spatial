@@ -1,8 +1,17 @@
 import React from 'react';
-import { Anchor, Compass, Globe, Film, X, Maximize2 } from 'lucide-react';
-import type { SpatialWindowState } from '../xr/types';
+import {
+  Anchor,
+  Compass,
+  Globe,
+  Film,
+  Sparkles,
+  X,
+  Maximize2,
+} from 'lucide-react';
+import type { SpatialAICommand, SpatialWindowState } from '../xr/types';
 import { BrowserWindow } from './BrowserWindow';
 import { VideoWindow } from './VideoWindow';
+import { NovaAIWindow } from './NovaAIWindow';
 
 interface SpatialWindowFrameProps {
   win: SpatialWindowState;
@@ -15,7 +24,11 @@ interface SpatialWindowFrameProps {
   onToggleMode: (id: string) => void;
   onPointerMoveStart: (id: string, e: React.PointerEvent) => void;
   onPointerResizeStart: (id: string, e: React.PointerEvent) => void;
-  onAppStateChange: (id: string, appState: SpatialWindowState['appState']) => void;
+  onAppStateChange: (
+    id: string,
+    appState: SpatialWindowState['appState']
+  ) => void;
+  onAICommand: (cmd: SpatialAICommand) => void;
 }
 
 export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
@@ -30,8 +43,16 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
   onPointerMoveStart,
   onPointerResizeStart,
   onAppStateChange,
+  onAICommand,
 }) => {
   const isFollow = win.positioningMode === 'follow-me';
+
+  const AppIcon =
+    win.appType === 'browser'
+      ? Globe
+      : win.appType === 'ai'
+        ? Sparkles
+        : Film;
 
   return (
     <div
@@ -51,17 +72,11 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
       }}
       onPointerDown={() => onFocus(win.id)}
     >
-      {/* Top translucent glass chrome */}
-      <div
-        className="nova-window-header"
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('button')) return;
-          onPointerMoveStart(win.id, e);
-        }}
-      >
+      {/* Top translucent glass chrome (non-draggable so buttons & search never slip) */}
+      <div className="nova-window-header">
         <div className="nova-window-title-group">
           <span className="nova-window-app-icon">
-            {win.appType === 'browser' ? <Globe size={14} /> : <Film size={14} />}
+            <AppIcon size={14} />
           </span>
           <span className="nova-window-title">{win.title}</span>
         </div>
@@ -89,7 +104,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
             aria-label={`Close ${win.title}`}
             title="Close window"
           >
-            <X size={13} />
+            <X size={14} />
           </button>
         </div>
       </div>
@@ -103,18 +118,25 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
               onAppStateChange(win.id, { ...win.appState, url })
             }
           />
+        ) : win.appType === 'ai' ? (
+          <NovaAIWindow onCommand={onAICommand} />
         ) : (
           <VideoWindow initialTitle={win.appState?.videoTitle} />
         )}
       </div>
 
-      {/* Bottom VisionOS-style spatial grab bar + resize handle */}
+      {/* Bottom VisionOS Spatial Move Bar — ONLY moving handle (middle bottom line) */}
       <div className="nova-window-footer">
         <div
-          className="nova-grab-pill"
+          className={`nova-grab-bar-zone ${isHandGrabbed ? 'is-grabbed' : ''}`}
+          data-grab-window-id={win.id}
           onPointerDown={(e) => onPointerMoveStart(win.id, e)}
-          title="Drag or pinch to move window"
-        />
+          title="Grab middle bottom bar to move window"
+          aria-label={`Move ${win.title}`}
+        >
+          <div className="nova-grab-pill" />
+        </div>
+
         <button
           type="button"
           className="nova-resize-handle"
@@ -123,9 +145,9 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
             onPointerResizeStart(win.id, e);
           }}
           aria-label="Resize window"
-          title="Drag or two-hand pinch to resize"
+          title="Drag corner or two-hand pinch to resize"
         >
-          <Maximize2 size={11} />
+          <Maximize2 size={12} />
         </button>
       </div>
     </div>

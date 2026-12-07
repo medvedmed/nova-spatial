@@ -340,31 +340,49 @@ body,
 
 .nova-window-footer {
   position: relative;
-  height: 28px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0 12px;
 }
 
-.nova-grab-pill {
-  width: 88px;
-  height: 6px;
+.nova-grab-bar-zone {
+  width: 144px;
+  height: 32px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.42);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: grab;
-  transition: background 0.15s ease, width 0.15s ease;
+  transition: background 0.15s ease;
 }
 
-.nova-grab-pill:hover {
-  width: 106px;
-  background: rgba(255, 255, 255, 0.72);
+.nova-grab-bar-zone:active {
+  cursor: grabbing;
+}
+
+.nova-grab-pill {
+  width: 108px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.52);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+  transition: background 0.15s ease, width 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nova-grab-bar-zone:hover .nova-grab-pill,
+.nova-grab-bar-zone[data-hand-hover='true'] .nova-grab-pill,
+.nova-grab-bar-zone.is-grabbed .nova-grab-pill {
+  width: 126px;
+  background: #38bdf8;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
 }
 
 .nova-resize-handle {
   position: absolute;
   right: 8px;
-  bottom: 3px;
+  bottom: 6px;
   width: 28px;
   height: 24px;
   border-radius: 8px;
@@ -1316,6 +1334,161 @@ body,
 
 .nova-secondary-cta:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+
+.nova-dock-icon.is-ai {
+  background: linear-gradient(
+    135deg,
+    rgba(224, 242, 254, 0.34),
+    rgba(56, 189, 248, 0.28)
+  );
+  border-color: rgba(186, 230, 253, 0.48);
+  color: #f0f9ff;
+}
+
+/* NOVA AI Spatial Assistant Window */
+.nova-ai-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.nova-ai-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nova-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--nova-text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nova-ai-chip.is-active {
+  background: var(--nova-accent-soft);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.nova-ai-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.nova-ai-bubble {
+  max-width: 92%;
+  padding: 9px 12px;
+  border-radius: 16px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.nova-ai-bubble p {
+  margin: 0;
+}
+
+.nova-ai-bubble.is-assistant {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--nova-text-primary);
+}
+
+.nova-ai-bubble.is-user {
+  align-self: flex-end;
+  background: rgba(56, 189, 248, 0.24);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #f0f9ff;
+}
+
+.nova-ai-thinking {
+  color: #7dd3fc;
+  font-style: italic;
+}
+
+.nova-ai-open-btn {
+  margin-top: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nova-ai-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nova-ai-mic-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  background: rgba(56, 189, 248, 0.22);
+  color: #f0f9ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nova-ai-mic-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nova-ai-mic-btn.is-listening {
+  background: rgba(248, 113, 113, 0.36);
+  border-color: rgba(248, 113, 113, 0.8);
+  box-shadow: 0 0 18px rgba(248, 113, 113, 0.55);
+}
+
+.nova-ai-ask-trigger {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.34);
+  color: var(--nova-text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  cursor: pointer;
 }
 
 @media (max-width: 640px) {
