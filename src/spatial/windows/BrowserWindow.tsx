@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +14,9 @@ import {
   BookOpen,
   Box,
   ShieldAlert,
+  Delete,
+  CornerDownLeft,
+  Keyboard,
 } from 'lucide-react';
 
 interface BrowserWindowProps {
@@ -72,6 +76,12 @@ const EMBEDDABLE_QUICK_LINKS = [
   },
 ];
 
+const KEY_ROWS = [
+  ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+  ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+  ['z', 'x', 'c', 'v', 'b', 'n', 'm', '.', '/'],
+];
+
 function labelForUrl(url: string): string {
   if (url === 'nova://start') return 'Start';
   try {
@@ -111,11 +121,14 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
     },
   ]);
   const [activeTabId, setActiveTabId] = useState('tab-1');
-  const [urlInput, setUrlInput] = useState(
+  const [draftQuery, setDraftQuery] = useState(
     normalizedInitial === 'nova://start' ? '' : normalizedInitial
   );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [showSpatialKeys, setShowSpatialKeys] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [iframeLoadError, setIframeLoadError] = useState(false);
+  const nativeInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const canGoBack = activeTab.historyIndex > 0;
@@ -124,6 +137,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
 
   const commitNavigation = (targetUrl: string) => {
     setIframeLoadError(false);
+    setSearchOpen(false);
     setTabs((prev) =>
       prev.map((tab) => {
         if (tab.id !== activeTab.id) return tab;
@@ -138,7 +152,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
         };
       })
     );
-    setUrlInput(targetUrl === 'nova://start' ? '' : targetUrl);
+    setDraftQuery(targetUrl === 'nova://start' ? '' : targetUrl);
     onUrlChange?.(targetUrl);
   };
 
@@ -163,6 +177,17 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
     commitNavigation(target);
   };
 
+  const openSearchSheet = (withSpatialKeys = false) => {
+    setDraftQuery(activeTab.url === 'nova://start' ? '' : activeTab.url);
+    setShowSpatialKeys(withSpatialKeys);
+    setSearchOpen(true);
+    window.setTimeout(() => {
+      if (!withSpatialKeys) {
+        nativeInputRef.current?.focus();
+      }
+    }, 30);
+  };
+
   const handleBack = () => {
     if (!canGoBack) return;
     setIframeLoadError(false);
@@ -180,7 +205,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           : tab
       )
     );
-    setUrlInput(prevUrl === 'nova://start' ? '' : prevUrl);
+    setDraftQuery(prevUrl === 'nova://start' ? '' : prevUrl);
     onUrlChange?.(prevUrl);
   };
 
@@ -201,7 +226,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           : tab
       )
     );
-    setUrlInput(nextUrl === 'nova://start' ? '' : nextUrl);
+    setDraftQuery(nextUrl === 'nova://start' ? '' : nextUrl);
     onUrlChange?.(nextUrl);
   };
 
@@ -217,7 +242,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
     };
     setTabs((prev) => [...prev, nextTab]);
     setActiveTabId(id);
-    setUrlInput('');
+    setDraftQuery('');
   };
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
@@ -232,23 +257,31 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
     if (activeTabId === id) {
       const next = remaining[remaining.length - 1];
       setActiveTabId(next.id);
-      setUrlInput(next.url === 'nova://start' ? '' : next.url);
+      setDraftQuery(next.url === 'nova://start' ? '' : next.url);
     }
   };
 
   const handleSelectTab = (tab: BrowserTab) => {
     setIframeLoadError(false);
     setActiveTabId(tab.id);
-    setUrlInput(tab.url === 'nova://start' ? '' : tab.url);
+    setDraftQuery(tab.url === 'nova://start' ? '' : tab.url);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSheetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    navigateTo(urlInput);
+    navigateTo(draftQuery);
   };
+
+  const displayAddress =
+    activeTab.url === 'nova://start'
+      ? 'Tap or pinch to search / enter URL...'
+      : activeTab.url.replace(/^https?:\/\//, '');
 
   return (
-    <div className="nova-browser-app">
+    <div
+      className="nova-browser-app"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       {/* Tab Strip */}
       <div className="nova-browser-tabs">
         {tabs.map((tab) => (
@@ -281,7 +314,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
         </button>
       </div>
 
-      {/* Navigation Toolbar: Back, Forward, URL, Refresh, Open External */}
+      {/* Navigation Toolbar: Back, Forward, Clickable Search Bar Button, Refresh */}
       <div className="nova-browser-toolbar">
         <button
           type="button"
@@ -305,17 +338,22 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           <ArrowRight size={15} />
         </button>
 
-        <form className="nova-browser-url-form" onSubmit={handleSubmit}>
+        {/* Dedicated clickable search trigger (avoids iOS CSS3D <input> focus bug) */}
+        <button
+          type="button"
+          className="nova-browser-search-trigger"
+          onClick={() => openSearchSheet(false)}
+          aria-label="Open URL and Search bar"
+        >
           <Search size={13} className="nova-url-icon" />
-          <input
-            type="text"
-            className="nova-browser-url-input"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Enter URL or search Wikipedia..."
-            aria-label="Browser URL or search"
-          />
-        </form>
+          <span
+            className={`nova-search-trigger-text ${
+              activeTab.url === 'nova://start' ? 'is-placeholder' : ''
+            }`}
+          >
+            {displayAddress}
+          </span>
+        </button>
 
         <button
           type="button"
@@ -329,19 +367,6 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
         >
           <RotateCw size={14} />
         </button>
-
-        {activeTab.url !== 'nova://start' && (
-          <a
-            href={activeTab.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="nova-glass-icon-btn"
-            title="Open in Safari"
-            aria-label="Open in Safari"
-          >
-            <ExternalLink size={14} />
-          </a>
-        )}
       </div>
 
       {/* Browser Viewport (strictly clipped inside window bounds) */}
@@ -351,8 +376,8 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
             <div className="nova-portal-hero">
               <h2>NOVA Browser</h2>
               <p>
-                Enter any URL above or open an embeddable site below. Sites that
-                block iframe embedding will offer a direct Safari link.
+                Tap or pinch the search bar above to type a URL or search
+                Wikipedia, or open an embeddable site below.
               </p>
             </div>
 
@@ -430,6 +455,137 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           </div>
         )}
       </div>
+
+      {/* Flat Screen-Space Floating Glass Search & URL Sheet (iPhone keyboard + Hand-Pinch Keyboard!) */}
+      {searchOpen &&
+        createPortal(
+          <div
+            className="nova-search-sheet-backdrop"
+            onClick={() => setSearchOpen(false)}
+          >
+            <div
+              className="nova-search-sheet"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="nova-search-sheet-header">
+                <span>Search or Enter Website</span>
+                <div className="nova-search-sheet-actions">
+                  <button
+                    type="button"
+                    className={`nova-sheet-icon-btn ${
+                      showSpatialKeys ? 'is-active' : ''
+                    }`}
+                    onClick={() => setShowSpatialKeys((v) => !v)}
+                    title="Toggle On-Screen Spatial Hand Keyboard"
+                  >
+                    <Keyboard size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="nova-sheet-icon-btn"
+                    onClick={() => setSearchOpen(false)}
+                    aria-label="Close search bar"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+
+              <form className="nova-search-sheet-form" onSubmit={handleSheetSubmit}>
+                <Search size={16} className="nova-url-icon" />
+                <input
+                  ref={nativeInputRef}
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  className="nova-search-sheet-input"
+                  value={draftQuery}
+                  onChange={(e) => setDraftQuery(e.target.value)}
+                  placeholder="Type website or search term..."
+                />
+                {draftQuery && (
+                  <button
+                    type="button"
+                    className="nova-sheet-clear-btn"
+                    onClick={() => setDraftQuery('')}
+                    aria-label="Clear text"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                <button type="submit" className="nova-search-sheet-go">
+                  Go
+                </button>
+              </form>
+
+              <div className="nova-search-quick-row">
+                {EMBEDDABLE_QUICK_LINKS.map((item) => (
+                  <button
+                    key={item.url}
+                    type="button"
+                    className="nova-search-chip"
+                    onClick={() => navigateTo(item.url)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Optional Spatial Hand-Pinch Keyboard (lets you type without touching the screen!) */}
+              {showSpatialKeys && (
+                <div className="nova-spatial-keyboard">
+                  {KEY_ROWS.map((row, rIdx) => (
+                    <div key={rIdx} className="nova-key-row">
+                      {row.map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          className="nova-key-btn"
+                          onClick={() => setDraftQuery((q) => q + ch)}
+                        >
+                          {ch}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                  <div className="nova-key-row">
+                    <button
+                      type="button"
+                      className="nova-key-btn is-wide"
+                      onClick={() => setDraftQuery((q) => q + '.com')}
+                    >
+                      .com
+                    </button>
+                    <button
+                      type="button"
+                      className="nova-key-btn is-space"
+                      onClick={() => setDraftQuery((q) => q + ' ')}
+                    >
+                      Space
+                    </button>
+                    <button
+                      type="button"
+                      className="nova-key-btn is-wide"
+                      onClick={() => setDraftQuery((q) => q.slice(0, -1))}
+                      aria-label="Backspace"
+                    >
+                      <Delete size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nova-key-btn is-go"
+                      onClick={() => navigateTo(draftQuery)}
+                    >
+                      <CornerDownLeft size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

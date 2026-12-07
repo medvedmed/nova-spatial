@@ -543,12 +543,14 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
      * Avoids buggy `elementsFromPoint` behavior over Three.js `CSS3DRenderer` `matrix3d` elements.
      */
     const findInteractiveAtPoint = (sx: number, sy: number): HTMLElement | null => {
-      const candidates = document.querySelectorAll<HTMLElement>(
-        '.nova-launcher-dock button, .nova-status-bar button, .nova-glass-window button, .nova-glass-window a, .nova-glass-window input'
-      );
+      const sheetOpen = Boolean(document.querySelector('.nova-search-sheet'));
+      const selector = sheetOpen
+        ? '.nova-search-sheet button, .nova-search-sheet input'
+        : '.nova-launcher-dock button, .nova-status-bar button, .nova-glass-window button, .nova-glass-window a, .nova-glass-window input';
+      const candidates = document.querySelectorAll<HTMLElement>(selector);
       let best: HTMLElement | null = null;
       let bestArea = Infinity;
-      const pad = 6; // generous touch/hand target padding
+      const pad = sheetOpen ? 4 : 6;
 
       for (const el of candidates) {
         if ((el as HTMLButtonElement).disabled) continue;
@@ -1263,26 +1265,29 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         );
       })}
 
-      {/* Spatial Hand Cursor Reticle + Continuous Pinch Meter Ring */}
-      <div
-        ref={cursorElRef}
-        className="nova-spatial-cursor"
-        style={{ display: 'none' }}
-      >
-        <svg className="nova-pinch-ring" viewBox="0 0 36 36">
-          <circle className="nova-pinch-ring-bg" cx="18" cy="18" r="15" />
-          <circle
-            ref={cursorRingRef}
-            className="nova-pinch-ring-fill"
-            cx="18"
-            cy="18"
-            r="15"
-            strokeDasharray="94.25"
-            strokeDashoffset="94.25"
-          />
-        </svg>
-        <div className="nova-cursor-core" />
-      </div>
+      {/* Spatial Hand Cursor Reticle + Continuous Pinch Meter Ring (always top layer) */}
+      {createPortal(
+        <div
+          ref={cursorElRef}
+          className="nova-spatial-cursor"
+          style={{ display: 'none' }}
+        >
+          <svg className="nova-pinch-ring" viewBox="0 0 36 36">
+            <circle className="nova-pinch-ring-bg" cx="18" cy="18" r="15" />
+            <circle
+              ref={cursorRingRef}
+              className="nova-pinch-ring-fill"
+              cx="18"
+              cy="18"
+              r="15"
+              strokeDasharray="94.25"
+              strokeDashoffset="94.25"
+            />
+          </svg>
+          <div className="nova-cursor-core" />
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

@@ -118,7 +118,7 @@ body,
   margin-left: -19px;
   margin-top: -19px;
   pointer-events: none;
-  z-index: 30;
+  z-index: 60;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -431,16 +431,36 @@ body,
   cursor: pointer;
 }
 
-.nova-browser-url-form {
+.nova-browser-search-trigger {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  gap: 7px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--nova-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nova-browser-search-trigger:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(125, 211, 252, 0.45);
+}
+
+.nova-search-trigger-text {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nova-search-trigger-text.is-placeholder {
+  color: var(--nova-text-secondary);
 }
 
 .nova-url-icon {
@@ -448,14 +468,179 @@ body,
   flex-shrink: 0;
 }
 
-.nova-browser-url-input {
+/* VisionOS Floating Screen-Space Search & URL Sheet */
+.nova-search-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(max(18px, env(safe-area-inset-top)) + 48px) 16px 20px;
+  background: rgba(4, 7, 14, 0.52);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.nova-search-sheet {
   width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 24px;
+  background: rgba(22, 27, 38, 0.88);
+  backdrop-filter: blur(30px) saturate(185%);
+  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.nova-search-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nova-text-primary);
+}
+
+.nova-search-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nova-sheet-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--nova-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.nova-sheet-icon-btn.is-active {
+  background: var(--nova-accent-soft);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.nova-search-sheet-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.nova-search-sheet-input {
+  flex: 1;
+  min-width: 0;
   border: none;
   outline: none;
   background: transparent;
+  color: #ffffff;
+  font-size: 16px;
+  line-height: 1.3;
+  user-select: text;
+}
+
+.nova-sheet-clear-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--nova-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.nova-search-sheet-go {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: none;
+  background: #e0f2fe;
+  color: #082f49;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nova-search-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nova-search-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--nova-text-primary);
   font-size: 12px;
-  user-select: text;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nova-spatial-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.nova-key-row {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.nova-key-btn {
+  flex: 1;
+  min-width: 26px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.nova-key-btn.is-wide {
+  flex: 1.5;
+  font-size: 12px;
+}
+
+.nova-key-btn.is-space {
+  flex: 3;
+  font-size: 12px;
+}
+
+.nova-key-btn.is-go {
+  flex: 1.5;
+  background: rgba(56, 189, 248, 0.35);
+  border-color: rgba(56, 189, 248, 0.6);
 }
 
 .nova-browser-tabs {
