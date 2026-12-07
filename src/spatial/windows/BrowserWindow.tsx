@@ -1,47 +1,179 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Globe, RotateCw, ExternalLink, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Globe,
+  RotateCw,
+  ExternalLink,
+  Search,
+  Plus,
+  X,
+  Compass,
+  Map,
+  BookOpen,
+  Box,
+} from 'lucide-react';
 
 interface BrowserWindowProps {
   initialUrl?: string;
   onUrlChange?: (url: string) => void;
 }
 
-const BOOKMARKS = [
-  { label: 'NOVA Portal', url: 'nova://portal' },
-  { label: 'Wikipedia', url: 'https://en.m.wikipedia.org/wiki/Spatial_computing' },
-  { label: 'Three.js', url: 'https://threejs.org' },
-  { label: 'WebXR Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebXR_Device_API' },
+interface BrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  history: string[];
+}
+
+const QUICK_APPS = [
+  {
+    label: 'Wikipedia',
+    subtitle: 'Free Encyclopedia',
+    url: 'https://en.m.wikipedia.org/wiki/Spatial_computing',
+    icon: BookOpen,
+  },
+  {
+    label: '3D Maps',
+    subtitle: 'OpenStreetMap',
+    url: 'https://www.openstreetmap.org/export/embed.html?bbox=-122.52%2C37.70%2C-122.35%2C37.82&layer=mapnik',
+    icon: Map,
+  },
+  {
+    label: 'Three.js',
+    subtitle: 'WebGL Showcase',
+    url: 'https://threejs.org/examples/',
+    icon: Box,
+  },
+  {
+    label: 'WebXR',
+    subtitle: 'Spatial Docs',
+    url: 'https://immersiveweb.dev/',
+    icon: Compass,
+  },
 ];
+
+function labelForUrl(url: string): string {
+  if (url === 'nova://portal') return 'Start Page';
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./, '').replace(/^en\.m\./, '');
+  } catch {
+    return 'Web';
+  }
+}
 
 export const BrowserWindow: React.FC<BrowserWindowProps> = ({
   initialUrl = 'nova://portal',
   onUrlChange,
 }) => {
-  const [urlInput, setUrlInput] = useState(initialUrl);
-  const [activeUrl, setActiveUrl] = useState(initialUrl);
-  const [history, setHistory] = useState<string[]>([initialUrl]);
+  const [tabs, setTabs] = useState<BrowserTab[]>([
+    {
+      id: 'tab-1',
+      title: labelForUrl(initialUrl),
+      url: initialUrl,
+      history: [initialUrl],
+    },
+  ]);
+  const [activeTabId, setActiveTabId] = useState('tab-1');
+  const [urlInput, setUrlInput] = useState(
+    initialUrl === 'nova://portal' ? '' : initialUrl
+  );
   const [reloadKey, setReloadKey] = useState(0);
 
+  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+
   const navigateTo = (raw: string) => {
-    let target = raw.trim();
-    if (!target) return;
-    if (!target.startsWith('nova://') && !/^https?:\/\//i.test(target)) {
-      target = `https://${target}`;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      updateActiveTab('nova://portal');
+      return;
     }
-    setUrlInput(target);
-    setActiveUrl(target);
-    setHistory((prev) => [...prev.slice(-12), target]);
-    onUrlChange?.(target);
+
+    let target = trimmed;
+    if (trimmed === 'nova://portal') {
+      target = 'nova://portal';
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      target = trimmed;
+    } else if (trimmed.includes('.') && !trimmed.includes(' ')) {
+      target = `https://${trimmed}`;
+    } else {
+      // Search query -> mobile Wikipedia search (loads cleanly inside iframes)
+      target = `https://en.m.wikipedia.org/w/index.php?search=${encodeURIComponent(
+        trimmed
+      )}`;
+    }
+
+    updateActiveTab(target);
+  };
+
+  const updateActiveTab = (targetUrl: string) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === activeTab.id
+          ? {
+              ...tab,
+              url: targetUrl,
+              title: labelForUrl(targetUrl),
+              history: [...tab.history.slice(-10), targetUrl],
+            }
+          : tab
+      )
+    );
+    setUrlInput(targetUrl === 'nova://portal' ? '' : targetUrl);
+    onUrlChange?.(targetUrl);
   };
 
   const handleBack = () => {
-    if (history.length <= 1) return;
-    const nextHistory = history.slice(0, -1);
+    if (activeTab.history.length <= 1) return;
+    const nextHistory = activeTab.history.slice(0, -1);
     const prevUrl = nextHistory[nextHistory.length - 1];
-    setHistory(nextHistory);
-    setUrlInput(prevUrl);
-    setActiveUrl(prevUrl);
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === activeTab.id
+          ? {
+              ...tab,
+              url: prevUrl,
+              title: labelForUrl(prevUrl),
+              history: nextHistory,
+            }
+          : tab
+      )
+    );
+    setUrlInput(prevUrl === 'nova://portal' ? '' : prevUrl);
     onUrlChange?.(prevUrl);
+  };
+
+  const handleAddTab = () => {
+    const id = `tab-${Date.now().toString(36)}`;
+    const nextTab: BrowserTab = {
+      id,
+      title: 'Start Page',
+      url: 'nova://portal',
+      history: ['nova://portal'],
+    };
+    setTabs((prev) => [...prev, nextTab]);
+    setActiveTabId(id);
+    setUrlInput('');
+  };
+
+  const handleCloseTab = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (tabs.length <= 1) {
+      updateActiveTab('nova://portal');
+      return;
+    }
+    const remaining = tabs.filter((t) => t.id !== id);
+    setTabs(remaining);
+    if (activeTabId === id) {
+      const next = remaining[remaining.length - 1];
+      setActiveTabId(next.id);
+      setUrlInput(next.url === 'nova://portal' ? '' : next.url);
+    }
+  };
+
+  const handleSelectTab = (tab: BrowserTab) => {
+    setActiveTabId(tab.id);
+    setUrlInput(tab.url === 'nova://portal' ? '' : tab.url);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -51,98 +183,127 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
 
   return (
     <div className="nova-browser-app">
+      {/* VisionOS-style Tab Strip */}
+      <div className="nova-browser-tabs">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={`nova-tab-pill ${tab.id === activeTab.id ? 'is-active' : ''}`}
+            onClick={() => handleSelectTab(tab)}
+          >
+            <Globe size={11} />
+            <span>{tab.title}</span>
+            {tabs.length > 1 && (
+              <span
+                className="nova-tab-close"
+                onClick={(e) => handleCloseTab(tab.id, e)}
+              >
+                <X size={10} />
+              </span>
+            )}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="nova-tab-add-btn"
+          onClick={handleAddTab}
+          title="New Tab"
+        >
+          <Plus size={13} />
+        </button>
+      </div>
+
+      {/* Address & Search Bar */}
       <div className="nova-browser-toolbar">
         <button
           type="button"
           className="nova-glass-icon-btn"
           onClick={handleBack}
-          disabled={history.length <= 1}
+          disabled={activeTab.history.length <= 1}
           title="Back"
         >
           <ArrowLeft size={14} />
         </button>
+
+        <form className="nova-browser-url-form" onSubmit={handleSubmit}>
+          <Search size={13} className="nova-url-icon" />
+          <input
+            type="text"
+            className="nova-browser-url-input"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Search or enter website..."
+            aria-label="Browser search or URL"
+          />
+        </form>
+
         <button
           type="button"
           className="nova-glass-icon-btn"
           onClick={() => setReloadKey((k) => k + 1)}
           title="Reload"
         >
-          <RotateCw size={14} />
+          <RotateCw size={13} />
         </button>
 
-        <form className="nova-browser-url-form" onSubmit={handleSubmit}>
-          <Globe size={13} className="nova-url-icon" />
-          <input
-            type="text"
-            className="nova-browser-url-input"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="Search or enter URL..."
-            aria-label="Browser URL"
-          />
-        </form>
-
-        {activeUrl !== 'nova://portal' && (
+        {activeTab.url !== 'nova://portal' && (
           <a
-            href={activeUrl}
+            href={activeTab.url}
             target="_blank"
             rel="noopener noreferrer"
             className="nova-glass-icon-btn"
-            title="Open in new tab"
+            title="Open in Safari"
           >
-            <ExternalLink size={14} />
+            <ExternalLink size={13} />
           </a>
         )}
       </div>
 
-      <div className="nova-browser-bookmarks">
-        {BOOKMARKS.map((bm) => (
-          <button
-            key={bm.url}
-            type="button"
-            className={`nova-bookmark-pill ${activeUrl === bm.url ? 'is-active' : ''}`}
-            onClick={() => navigateTo(bm.url)}
-          >
-            {bm.label}
-          </button>
-        ))}
-      </div>
-
+      {/* Viewport */}
       <div className="nova-browser-viewport">
-        {activeUrl === 'nova://portal' ? (
+        {activeTab.url === 'nova://portal' ? (
           <div className="nova-portal-home">
             <div className="nova-portal-hero">
-              <div className="nova-portal-badge">
-                <Sparkles size={14} />
-                <span>NOVA Spatial Web</span>
+              <div className="nova-portal-clock">
+                {new Date().toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
               </div>
-              <h2>Spatial Computing, Everywhere.</h2>
+              <h2>NOVA Spatial Web</h2>
               <p>
-                Pin this window in your room or switch it to Follow-Me mode.
-                Pinch to grab, use two-hand pinch to resize, or drag with touch.
+                Pinch any card to open, pinch empty space on this window to move
+                it in 3D, or use two-hand pinch to resize.
               </p>
             </div>
+
             <div className="nova-portal-grid">
-              {BOOKMARKS.slice(1).map((bm) => (
-                <button
-                  key={bm.url}
-                  type="button"
-                  className="nova-portal-card"
-                  onClick={() => navigateTo(bm.url)}
-                >
-                  <Globe size={18} />
-                  <div>
-                    <strong>{bm.label}</strong>
-                    <span>{bm.url.replace(/^https?:\/\//, '').split('/')[0]}</span>
-                  </div>
-                </button>
-              ))}
+              {QUICK_APPS.map((app) => {
+                const Icon = app.icon;
+                return (
+                  <button
+                    key={app.url}
+                    type="button"
+                    className="nova-portal-card"
+                    onClick={() => navigateTo(app.url)}
+                  >
+                    <span className="nova-portal-card-icon">
+                      <Icon size={16} />
+                    </span>
+                    <div>
+                      <strong>{app.label}</strong>
+                      <span>{app.subtitle}</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : (
           <iframe
-            key={`${activeUrl}-${reloadKey}`}
-            src={activeUrl}
+            key={`${activeTab.id}-${activeTab.url}-${reloadKey}`}
+            src={activeTab.url}
             title="Spatial Browser Viewport"
             className="nova-browser-iframe"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"

@@ -82,6 +82,18 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   windowsRef.current = windows;
   const focusedRef = useRef(focusedWindowId);
   focusedRef.current = focusedWindowId;
+  const callbacksRef = useRef({
+    onFocusWindow,
+    onCloseWindow,
+    onUpdateWindow,
+    onToggleLauncher,
+  });
+  callbacksRef.current = {
+    onFocusWindow,
+    onCloseWindow,
+    onUpdateWindow,
+    onToggleLauncher,
+  };
 
   // Gesture tracking state
   const gestureStateRef = useRef<{
@@ -383,9 +395,10 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
         // Hit-test DOM elements under spatial cursor
         const els = document.elementsFromPoint(sx, sy);
-        const closeEl = els.find((el) =>
-          (el as HTMLElement).dataset?.closeWindowId
-        ) as HTMLElement | undefined;
+        const interactiveEl = els.find((el) => {
+          const tag = el.tagName;
+          return tag === 'BUTTON' || tag === 'A' || tag === 'INPUT';
+        }) as HTMLElement | undefined;
         const winEl = els.find((el) =>
           (el as HTMLElement).dataset?.windowId
         ) as HTMLElement | undefined;
@@ -395,18 +408,18 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           setHoveredWindowId(hitWinId);
         }
 
-        // 1. Open palm -> toggle launcher (450ms hold, 1.5s cooldown)
+        // 1. Open palm -> toggle launcher (550ms hold, 1.8s cooldown)
         if (primary.gesture === 'open-palm' && handFrame.hands.length === 1) {
           if (!gs.openPalmStartMs) {
             gs.openPalmStartMs = now;
           } else if (
-            now - gs.openPalmStartMs > 450 &&
-            now - gs.lastLauncherToggleMs > 1500
+            now - gs.openPalmStartMs > 550 &&
+            now - gs.lastLauncherToggleMs > 1800
           ) {
             gs.lastLauncherToggleMs = now;
             gs.openPalmStartMs = null;
             navigator.vibrate?.(12);
-            onToggleLauncher();
+            callbacksRef.current.onToggleLauncher();
           }
         } else {
           gs.openPalmStartMs = null;
@@ -432,10 +445,10 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
                 const ratio = handFrame.twoHandPinchDistance / gs.twoHandStartDist;
                 const nextScale = THREE.MathUtils.clamp(
                   gs.twoHandStartScale * ratio,
-                  0.55,
-                  1.85
+                  0.6,
+                  1.8
                 );
-                onUpdateWindow(targetId, { scale: nextScale });
+                callbacksRef.current.onUpdateWindow(targetId, { scale: nextScale });
               }
             }
           }
@@ -450,53 +463,54 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           gs.twoHandStartScale = null;
           gs.twoHandTargetId = null;
 
-          // 3. Single-hand pinch -> close orb OR grab & move window
+          // 3. Single-hand pinch -> click buttons OR grab & move window
           if (primary.isPinching) {
-            if (closeEl?.dataset.closeWindowId && !gs.grabbedId) {
-              const closeId = closeEl.dataset.closeWindowId;
-              navigator.vibrate?.(15);
-              onCloseWindow(closeId);
-            } else {
-              if (!gs.grabbedId && hitWinId) {
+            if (!gs.grabbedId && !gs.lastPinchScreen) {
+              // Rising edge of pinch
+              if (interactiveEl) {
+                interactiveEl.click();
+                navigator.vibrate?.(12);
+                gs.lastPinchScreen = { x: sx, y: sy };
+              } else if (hitWinId) {
                 gs.grabbedId = hitWinId;
                 gs.lastPinchScreen = { x: sx, y: sy };
                 setGrabbedWindowId(hitWinId);
-                onFocusWindow(hitWinId);
+                callbacksRef.current.onFocusWindow(hitWinId);
                 navigator.vibrate?.(10);
-              } else if (gs.grabbedId && gs.lastPinchScreen) {
-                const dx = (sx - gs.lastPinchScreen.x) / w;
-                const dy = (sy - gs.lastPinchScreen.y) / h;
-                gs.lastPinchScreen = { x: sx, y: sy };
+              }
+            } else if (gs.grabbedId && gs.lastPinchScreen) {
+              const dx = (sx - gs.lastPinchScreen.x) / w;
+              const dy = (sy - gs.lastPinchScreen.y) / h;
+              gs.lastPinchScreen = { x: sx, y: sy };
 
-                const win = windowsRef.current.find((item) => item.id === gs.grabbedId);
-                if (win) {
-                  if (win.positioningMode === 'follow-me') {
-                    onUpdateWindow(win.id, {
-                      followOffset: {
-                        x: THREE.MathUtils.clamp(win.followOffset.x + dx * 3.4, -2.2, 2.2),
-                        y: THREE.MathUtils.clamp(win.followOffset.y - dy * 2.4, -1.3, 1.3),
-                        z: win.followOffset.z,
-                      },
-                    });
-                  } else {
-                    const moveRight = new THREE.Vector3();
-                    const moveUp = new THREE.Vector3();
-                    camera.getWorldDirection(forwardVec);
-                    moveRight.crossVectors(forwardVec, camera.up).normalize();
-                    moveUp.crossVectors(moveRight, forwardVec).normalize();
+              const win = windowsRef.current.find((item) => item.id === gs.grabbedId);
+              if (win) {
+                if (win.positioningMode === 'follow-me') {
+                  callbacksRef.current.onUpdateWindow(win.id, {
+                    followOffset: {
+                      x: THREE.MathUtils.clamp(win.followOffset.x + dx * 3.4, -2.2, 2.2),
+                      y: THREE.MathUtils.clamp(win.followOffset.y - dy * 2.4, -1.3, 1.3),
+                      z: win.followOffset.z,
+                    },
+                  });
+                } else {
+                  const moveRight = new THREE.Vector3();
+                  const moveUp = new THREE.Vector3();
+                  camera.getWorldDirection(forwardVec);
+                  moveRight.crossVectors(forwardVec, camera.up).normalize();
+                  moveUp.crossVectors(moveRight, forwardVec).normalize();
 
-                    const nextPos = new THREE.Vector3(
-                      win.position.x,
-                      win.position.y,
-                      win.position.z
-                    )
-                      .addScaledVector(moveRight, dx * 3.8)
-                      .addScaledVector(moveUp, -dy * 2.6);
+                  const nextPos = new THREE.Vector3(
+                    win.position.x,
+                    win.position.y,
+                    win.position.z
+                  )
+                    .addScaledVector(moveRight, dx * 3.8)
+                    .addScaledVector(moveUp, -dy * 2.6);
 
-                    onUpdateWindow(win.id, {
-                      position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
-                    });
-                  }
+                  callbacksRef.current.onUpdateWindow(win.id, {
+                    position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+                  });
                 }
               }
             }
@@ -515,6 +529,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           cursorEl.style.display = 'flex';
           cursorEl.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
           cursorEl.classList.toggle('is-pinching', primary.isPinching);
+          cursorEl.classList.toggle('is-interactive', Boolean(interactiveEl));
         }
       } else {
         handGroups[0].group.visible = false;
@@ -542,13 +557,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       webglHost.removeChild(webglRenderer.domElement);
       css3dHost.removeChild(cssRenderer.domElement);
     };
-  }, [
-    handFrameRef,
-    onCloseWindow,
-    onFocusWindow,
-    onToggleLauncher,
-    onUpdateWindow,
-  ]);
+  }, [handFrameRef]);
 
   // Synchronize CSS3DObject nodes with `windows` prop
   useEffect(() => {

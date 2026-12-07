@@ -135,10 +135,17 @@ body,
   transition: transform 0.14s ease, background 0.14s ease;
 }
 
+.nova-spatial-cursor.is-interactive .nova-cursor-core {
+  transform: scale(1.25);
+  border-color: #ffffff;
+  background: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+}
+
 .nova-spatial-cursor.is-pinching .nova-cursor-core {
   transform: scale(0.68);
   background: #38bdf8;
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.95);
 }
 
 .nova-cursor-progress {
@@ -404,38 +411,67 @@ body,
   user-select: text;
 }
 
-.nova-browser-bookmarks {
+.nova-browser-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.nova-bookmark-pill {
-  padding: 4px 10px;
+.nova-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.06);
   color: var(--nova-text-secondary);
   font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.nova-bookmark-pill.is-active {
-  background: var(--nova-accent-soft);
-  color: #e0f2fe;
-  border-color: rgba(56, 189, 248, 0.42);
+.nova-tab-pill.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--nova-text-primary);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.nova-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.nova-tab-add-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--nova-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .nova-browser-viewport {
   flex: 1;
   min-height: 0;
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(8, 12, 20, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 20, 0.72);
 }
 
 .nova-browser-iframe {
@@ -447,64 +483,83 @@ body,
 
 .nova-portal-home {
   height: 100%;
-  padding: 18px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   overflow-y: auto;
+  background: radial-gradient(
+    circle at 50% 0%,
+    rgba(56, 189, 248, 0.14),
+    transparent 62%
+  );
 }
 
-.nova-portal-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #7dd3fc;
-  margin-bottom: 6px;
+.nova-portal-clock {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #f0f9ff;
+  line-height: 1.1;
+  margin-bottom: 4px;
 }
 
 .nova-portal-hero h2 {
-  margin: 0 0 6px;
-  font-size: 18px;
+  margin: 0 0 4px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 .nova-portal-hero p {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--nova-text-secondary);
 }
 
 .nova-portal-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
 .nova-portal-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--nova-text-primary);
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
 
 .nova-portal-card:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.15);
+  transform: translateY(-1px);
+}
+
+.nova-portal-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.18);
+  color: #bae6fd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .nova-portal-card strong {
   display: block;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .nova-portal-card span {

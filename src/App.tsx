@@ -326,6 +326,10 @@ export function App() {
     });
   }, [cameraEnabled, showToast]);
 
+  const handleToggleLauncher = useCallback(() => {
+    setLauncherVisible((v) => !v);
+  }, []);
+
   return (
     <main className="nova-root">
       {/* Layer 0: Live rear/front camera passthrough */}
@@ -348,7 +352,7 @@ export function App() {
           onCloseWindow={handleCloseWindow}
           onToggleWindowMode={handleToggleWindowMode}
           onUpdateWindow={handleUpdateWindow}
-          onToggleLauncher={() => setLauncherVisible((v) => !v)}
+          onToggleLauncher={handleToggleLauncher}
         />
       )}
 
@@ -469,8 +473,8 @@ export function App() {
                 <span>Toggle launcher</span>
               </div>
               <div className="nova-hint-item">
-                <strong>Fist Hold</strong>
-                <span>Close window</span>
+                <strong>Pinch Tap</strong>
+                <span>Click buttons &amp; links</span>
               </div>
             </div>
 
