@@ -108,59 +108,103 @@ body,
   display: block;
 }
 
-/* Spatial Hand Cursor Reticle */
+/* Spatial Hand Cursor Reticle + Continuous Pinch Meter */
 .nova-spatial-cursor {
   position: fixed;
   top: 0;
   left: 0;
-  width: 30px;
-  height: 30px;
-  margin-left: -15px;
-  margin-top: -15px;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
   pointer-events: none;
   z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.04s linear;
+  will-change: transform;
 }
 
 .nova-cursor-core {
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.86);
-  border: 2px solid rgba(56, 189, 248, 0.9);
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.55);
-  transition: transform 0.14s ease, background 0.14s ease;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid rgba(56, 189, 248, 0.95);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+  transition: transform 0.1s ease, background 0.1s ease;
 }
 
 .nova-spatial-cursor.is-interactive .nova-cursor-core {
   transform: scale(1.25);
   border-color: #ffffff;
-  background: rgba(56, 189, 248, 0.45);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+  background: rgba(56, 189, 248, 0.6);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
 }
 
 .nova-spatial-cursor.is-pinching .nova-cursor-core {
-  transform: scale(0.68);
-  background: #38bdf8;
-  box-shadow: 0 0 22px rgba(56, 189, 248, 0.95);
+  transform: scale(0.8);
+  background: #22d3ee;
+  border-color: #ffffff;
+  box-shadow: 0 0 24px rgba(34, 211, 238, 1);
 }
 
-.nova-cursor-progress {
+.nova-pinch-ring {
   position: absolute;
-  inset: -3px;
-  width: 36px;
-  height: 36px;
+  inset: 0;
+  width: 38px;
+  height: 38px;
   transform: rotate(-90deg);
 }
 
-.nova-cursor-progress circle {
+.nova-pinch-ring-bg {
   fill: none;
-  stroke: var(--nova-danger);
-  stroke-width: 2.5;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 2.2;
+}
+
+.nova-pinch-ring-fill {
+  fill: none;
+  stroke: #38bdf8;
+  stroke-width: 2.8;
   stroke-linecap: round;
+  transition: stroke 0.1s ease;
+}
+
+.nova-spatial-cursor.is-pinching .nova-pinch-ring-fill {
+  stroke: #22d3ee;
+}
+
+/* Visual highlight when spatial hand cursor targets any control */
+[data-hand-hover='true'] {
+  outline: 2px solid rgba(56, 189, 248, 0.9) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.45) !important;
+}
+
+/* Subtle coaching pill when rear camera hasn't detected a hand yet */
+.nova-hand-coach {
+  position: fixed;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 84px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  max-width: min(360px, calc(100vw - 28px));
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(15, 21, 32, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--nova-text-secondary);
+  font-size: 11.5px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.nova-hand-coach strong {
+  color: #bae6fd;
+  font-weight: 600;
 }
 
 /* Floating Translucent Glass Windows */

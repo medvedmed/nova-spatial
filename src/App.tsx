@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import {
   CameraPassthrough,
-  type CameraFacingMode,
   type CameraStatus,
 } from './spatial/camera/CameraPassthrough';
 import {
@@ -30,6 +29,7 @@ import {
 import { probeSpatialCapabilities } from './spatial/xr/WebXRSessionProvider';
 import {
   WINDOW_CONSTRAINTS,
+  type CameraLensMode,
   type GestureType,
   type HandTrackingFrame,
   type SpatialAppType,
@@ -41,7 +41,16 @@ import {
 export function App() {
   const [spatialStarted, setSpatialStarted] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
-  const [cameraFacing, setCameraFacing] = useState<CameraFacingMode>('environment');
+  const [lensMode, setLensMode] = useState<CameraLensMode>('rear-ultra');
+  const [lensInfo, setLensInfo] = useState<{
+    hasUltraWide: boolean;
+    activeLabel: string;
+    resolution: string;
+  }>({
+    hasUltraWide: false,
+    activeLabel: '0.5x Ultra',
+    resolution: '',
+  });
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const [handTrackingEnabled, setHandTrackingEnabled] = useState(true);
@@ -50,9 +59,10 @@ export function App() {
   const [handHud, setHandHud] = useState<{
     count: number;
     gesture: GestureType;
-    confidence: number;
-  }>({ count: 0, gesture: 'none', confidence: 0 });
+    pinchRatio: number | null;
+  }>({ count: 0, gesture: 'none', pinchRatio: null });
   const [activeGestureLabel, setActiveGestureLabel] = useState<string | null>(null);
+  const [showHandCoach, setShowHandCoach] = useState(false);
 
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [trackingQuality, setTrackingQuality] =
@@ -97,11 +107,36 @@ export function App() {
     });
   }, []);
 
+  // Show gentle hand-distance coaching if camera + hands are ready but no hand seen for 4s
+  useEffect(() => {
+    if (
+      !spatialStarted ||
+      !cameraEnabled ||
+      !handTrackingEnabled ||
+      trackerStatus !== 'ready' ||
+      handHud.count > 0
+    ) {
+      setShowHandCoach(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setShowHandCoach(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [
+    spatialStarted,
+    cameraEnabled,
+    handTrackingEnabled,
+    trackerStatus,
+    handHud.count,
+  ]);
+
   // Initialize MediaPipe Hand Landmarker when spatial mode & hand tracking are active
   useEffect(() => {
     if (!spatialStarted || !handTrackingEnabled) {
       handFrameRef.current = null;
-      setHandHud({ count: 0, gesture: 'none', confidence: 0 });
+      setHandHud({ count: 0, gesture: 'none', pinchRatio: null });
       return;
     }
 
@@ -140,7 +175,7 @@ export function App() {
     }
 
     let rafId = 0;
-    const mirrored = cameraFacing === 'user';
+    const mirrored = lensMode === 'front';
 
     const tick = () => {
       rafId = requestAnimationFrame(tick);
@@ -153,20 +188,22 @@ export function App() {
         handFrameRef.current = frame;
         const count = frame.hands.length;
         const gesture = frame.primaryGesture;
-        const conf = Math.round((frame.hands[0]?.confidence ?? 0) * 100);
+        const rawRatio = frame.hands[0]?.pinchRatio ?? null;
+        const roundedRatio =
+          rawRatio !== null ? Math.round(rawRatio * 20) / 20 : null;
         setHandHud((prev) =>
           prev.count === count &&
           prev.gesture === gesture &&
-          Math.abs(prev.confidence - conf) < 5
+          prev.pinchRatio === roundedRatio
             ? prev
-            : { count, gesture, confidence: conf }
+            : { count, gesture, pinchRatio: roundedRatio }
         );
       }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [spatialStarted, handTrackingEnabled, trackerStatus, cameraFacing]);
+  }, [spatialStarted, handTrackingEnabled, trackerStatus, lensMode]);
 
   const handleVideoReady = useCallback((video: HTMLVideoElement | null) => {
     videoElRef.current = video;
@@ -175,6 +212,13 @@ export function App() {
   const handleCameraStatusChange = useCallback(
     (_status: CameraStatus, error?: string) => {
       setCameraError(error ?? null);
+    },
+    []
+  );
+
+  const handleLensResolved = useCallback(
+    (info: { hasUltraWide: boolean; activeLabel: string; resolution: string }) => {
+      setLensInfo(info);
     },
     []
   );
@@ -223,7 +267,10 @@ export function App() {
         ? ((windows.length % 3) - 1) * 0.06
         : ((windows.length % 4) - 1.5) * 0.25;
       const safeWidth = isMobile
-        ? Math.max(WINDOW_CONSTRAINTS.minWidth, Math.min(352, window.innerWidth - 44))
+        ? Math.max(
+            WINDOW_CONSTRAINTS.minWidth,
+            Math.min(352, window.innerWidth - 44)
+          )
         : appType === 'browser'
           ? 500
           : 460;
@@ -242,7 +289,13 @@ export function App() {
         },
         rotation: { x: 0, y: isMobile ? 0 : -offset * 0.16, z: 0 },
         width: safeWidth,
-        height: isMobile ? (appType === 'browser' ? 360 : 280) : appType === 'browser' ? 360 : 330,
+        height: isMobile
+          ? appType === 'browser'
+            ? 360
+            : 280
+          : appType === 'browser'
+            ? 360
+            : 330,
         scale: 1.0,
         positioningMode: 'room-anchored',
         followOffset: { x: offset * 0.4, y: 0.0, z: -depth },
@@ -290,13 +343,29 @@ export function App() {
     showToast(`Restored ${snapshot.windows.length} window(s)`);
   }, [showToast]);
 
-  const handleFlipCamera = useCallback(() => {
-    setCameraFacing((prev) => {
-      const next = prev === 'environment' ? 'user' : 'environment';
-      showToast(`Switched to ${next === 'environment' ? 'Rear' : 'Front'} Camera`);
+  const handleCycleLens = useCallback(() => {
+    setLensMode((prev) => {
+      let next: CameraLensMode;
+      if (lensInfo.hasUltraWide) {
+        next =
+          prev === 'rear-ultra'
+            ? 'rear-wide'
+            : prev === 'rear-wide'
+              ? 'front'
+              : 'rear-ultra';
+      } else {
+        next = prev === 'front' ? 'rear-wide' : 'front';
+      }
+      const label =
+        next === 'rear-ultra'
+          ? '0.5x Ultra-Wide'
+          : next === 'rear-wide'
+            ? '1x Rear Wide'
+            : 'Front Camera';
+      showToast(`Camera: ${label}`);
       return next;
     });
-  }, [showToast]);
+  }, [lensInfo.hasUltraWide, showToast]);
 
   const handleToggleGyro = useCallback(async () => {
     if (gyroEnabled) {
@@ -351,14 +420,22 @@ export function App() {
     setLauncherVisible((v) => !v);
   }, []);
 
+  const dockLensLabel =
+    lensMode === 'front'
+      ? 'Front'
+      : lensInfo.hasUltraWide && lensMode === 'rear-ultra'
+        ? '0.5x'
+        : '1x';
+
   return (
     <main className="nova-root">
-      {/* Layer 0: Live rear/front camera passthrough */}
+      {/* Layer 0: Live rear (0.5x Ultra-Wide / 1x Wide) or front camera passthrough */}
       <CameraPassthrough
         enabled={cameraEnabled}
-        facingMode={cameraFacing}
+        lensMode={lensMode}
         onVideoReady={handleVideoReady}
         onStatusChange={handleCameraStatusChange}
+        onLensResolved={handleLensResolved}
       />
 
       {/* Layer 1 & 2: Three.js WebGL + CSS3D Spatial Windows */}
@@ -400,7 +477,7 @@ export function App() {
                 trackingQuality === 'webxr-6dof'
                   ? 'Full 6DoF WebXR Spatial Tracking'
                   : trackingQuality === 'imu-3dof'
-                    ? '3DoF Gyroscope Rotation Anchoring (translation not tracked on iOS Safari)'
+                    ? '3DoF Gyroscope Rotation Anchoring (gravity-aligned)'
                     : 'Anchoring Limited: Gyroscope inactive (drag background to look)'
               }
             >
@@ -433,8 +510,8 @@ export function App() {
                       : trackerStatus === 'error'
                         ? 'No Hands'
                         : handHud.count > 0
-                          ? showHandDebug
-                            ? `${handHud.count}H ${handHud.confidence}%`
+                          ? showHandDebug && handHud.pinchRatio !== null
+                            ? `${handHud.count}H · P:${handHud.pinchRatio.toFixed(2)}`
                             : `${handHud.count}H`
                           : 'No Hand'}
                   </span>
@@ -470,6 +547,14 @@ export function App() {
         </div>
       )}
 
+      {/* Subtle hand distance coaching when rear camera hasn't seen a hand yet */}
+      {showHandCoach && !activeGestureLabel && (
+        <div className="nova-hand-coach">
+          Hold your open hand <strong>25–45 cm</strong> behind the{' '}
+          <strong>{lensInfo.activeLabel}</strong> camera (keep palm visible)
+        </div>
+      )}
+
       {cameraError && spatialStarted && (
         <div className="nova-camera-notice">
           Camera unavailable ({cameraError}). Touch controls remain active.
@@ -486,11 +571,11 @@ export function App() {
           showHandDebug={showHandDebug}
           gyroEnabled={gyroEnabled}
           hasSavedLayout={savedLayoutExists}
-          cameraFacing={cameraFacing}
+          cameraLensLabel={dockLensLabel}
           onLaunchApp={handleLaunchApp}
           onSaveLayout={handleSaveLayout}
           onRestoreLayout={handleRestoreLayout}
-          onFlipCamera={handleFlipCamera}
+          onCycleLens={handleCycleLens}
           onRecenter={() => {
             setRecenterSignal((s) => s + 1);
             showToast('Recentered spatial room');
@@ -511,22 +596,22 @@ export function App() {
             </div>
             <h1>NOVA Spatial</h1>
             <p>
-              iPhone-first spatial workspace with live rear-camera passthrough,
-              MediaPipe hand tracking, and 3D translucent glass windows.
+              iPhone-first spatial workspace with 0.5x Ultra-Wide passthrough,
+              One-Euro filtered MediaPipe hand gestures, and 3D glass windows.
             </p>
 
             <div className="nova-gesture-hints">
               <div className="nova-hint-item">
+                <strong>Pinch Tap</strong>
+                <span>Quick pinch &amp; release to click</span>
+              </div>
+              <div className="nova-hint-item">
                 <strong>Pinch &amp; Drag</strong>
-                <span>Move window in 3D</span>
+                <span>Hold &amp; move window 1:1 in 3D</span>
               </div>
               <div className="nova-hint-item">
                 <strong>2-Hand Pinch</strong>
-                <span>Resize window</span>
-              </div>
-              <div className="nova-hint-item">
-                <strong>Pinch Tap</strong>
-                <span>Click buttons &amp; links</span>
+                <span>Resize window smoothly</span>
               </div>
               <div className="nova-hint-item">
                 <strong>Open Palm</strong>

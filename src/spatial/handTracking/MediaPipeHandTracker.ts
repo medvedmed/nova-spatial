@@ -5,7 +5,7 @@ import type {
   HandTrackingFrame,
   TrackedHand,
 } from '../xr/types';
-import { LandmarkSmoother } from './smoothing';
+import { HandLandmarkOneEuroFilter } from './OneEuroFilter';
 import { GestureRecognizer } from './gestureRecognizer';
 
 const MODEL_URL =
@@ -15,11 +15,15 @@ export type HandTrackerStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export class MediaPipeHandTracker {
   private landmarker: HandLandmarker | null = null;
-  private smoother = new LandmarkSmoother(0.24, 0.72, 16);
+  private screenFilter = new HandLandmarkOneEuroFilter(1.7, 0.055);
+  private isoFilter = new HandLandmarkOneEuroFilter(1.9, 0.05);
   private recognizer = new GestureRecognizer();
   private lastVideoTime = -1;
   private lastProcessMs = 0;
-  private readonly minIntervalMs = 50; // ~20Hz cap for rock-solid iPhone Safari stability
+  private lastValidFrame: HandTrackingFrame | null = null;
+  private lastValidFrameMs = 0;
+  private readonly minIntervalMs = 36; // ~28Hz smooth & responsive on iPhone Safari
+  private readonly occlusionGraceMs = 170; // Hold state briefly through 1-2 blurry frames
   public status: HandTrackerStatus = 'idle';
   public errorMessage: string | null = null;
 
@@ -31,37 +35,38 @@ export class MediaPipeHandTracker {
     try {
       const wasmPath = `${import.meta.env.BASE_URL}mediapipe/wasm`;
       const vision = await FilesetResolver.forVisionTasks(wasmPath);
+      // Lower thresholds significantly improve rear-camera back-of-hand & indoor lighting lock
+      const baseConfig = {
+        runningMode: 'VIDEO' as const,
+        numHands: 2,
+        minHandDetectionConfidence: 0.35,
+        minHandPresenceConfidence: 0.35,
+        minTrackingConfidence: 0.35,
+      };
       try {
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: MODEL_URL,
             delegate: 'GPU',
           },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.55,
-          minHandPresenceConfidence: 0.55,
-          minTrackingConfidence: 0.55,
+          ...baseConfig,
         });
       } catch {
-        // Fallback to CPU delegate if GPU delegate is unavailable
         this.landmarker = await HandLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: MODEL_URL,
             delegate: 'CPU',
           },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.55,
-          minHandPresenceConfidence: 0.55,
-          minTrackingConfidence: 0.55,
+          ...baseConfig,
         });
       }
       this.status = 'ready';
     } catch (err) {
       this.status = 'error';
       this.errorMessage =
-        err instanceof Error ? err.message : 'Failed to initialize MediaPipe HandLandmarker';
+        err instanceof Error
+          ? err.message
+          : 'Failed to initialize MediaPipe HandLandmarker';
       throw err;
     }
   }
@@ -90,8 +95,18 @@ export class MediaPipeHandTracker {
     const rawHands = result.landmarks ?? [];
 
     if (rawHands.length === 0) {
-      this.smoother.reset();
+      // Short occlusion grace period prevents mid-drag drops on fast iPhone motion blur
+      if (
+        this.lastValidFrame &&
+        now - this.lastValidFrameMs < this.occlusionGraceMs
+      ) {
+        return { ...this.lastValidFrame, timestamp: now };
+      }
+
+      this.screenFilter.reset();
+      this.isoFilter.reset();
       this.recognizer.reset();
+      this.lastValidFrame = null;
       return {
         timestamp: now,
         hands: [],
@@ -101,7 +116,7 @@ export class MediaPipeHandTracker {
       };
     }
 
-    // Compute exact object-fit: cover mapping from raw video frame to viewport
+    // Exact object-fit: cover mapping from raw camera frame to CSS viewport
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     const sw = window.innerWidth || vw;
@@ -112,25 +127,49 @@ export class MediaPipeHandTracker {
     const scaleY = videoAspect < screenAspect ? screenAspect / videoAspect : 1;
 
     const trackedHands: TrackedHand[] = rawHands.map((lms, idx) => {
-      const normalized: HandLandmark[] = lms.map((lm) => {
+      const screenRaw: HandLandmark[] = new Array(lms.length);
+      const isoRaw: HandLandmark[] = new Array(lms.length);
+
+      for (let i = 0; i < lms.length; i++) {
+        const lm = lms[i];
         const rawX = mirrored ? 1 - lm.x : lm.x;
         const mappedX = (rawX - 0.5) * scaleX + 0.5;
         const mappedY = (lm.y - 0.5) * scaleY + 0.5;
-        return {
-          x: Math.max(-0.1, Math.min(1.1, mappedX)),
-          y: Math.max(-0.1, Math.min(1.1, mappedY)),
+
+        screenRaw[i] = {
+          x: Math.max(-0.15, Math.min(1.15, mappedX)),
+          y: Math.max(-0.15, Math.min(1.15, mappedY)),
           z: lm.z,
         };
-      });
-      const smoothed = this.smoother.smooth(idx, normalized);
+
+        // True square-pixel isotropic coordinates (rotation-invariant!)
+        isoRaw[i] = {
+          x: rawX * videoAspect,
+          y: lm.y,
+          z: lm.z * videoAspect,
+        };
+      }
+
+      const smoothedScreen = this.screenFilter.filter(idx, screenRaw, now);
+      const smoothedIso = this.isoFilter.filter(idx, isoRaw, now);
+
       const handednessLabel =
-        result.handednesses?.[idx]?.[0]?.categoryName === 'Left' ? 'Left' : 'Right';
+        result.handednesses?.[idx]?.[0]?.categoryName === 'Left'
+          ? 'Left'
+          : 'Right';
       const score = result.handednesses?.[idx]?.[0]?.score ?? 0.9;
 
-      return this.recognizer.classifyHand(idx, handednessLabel, smoothed, score);
+      return this.recognizer.classifyHand(
+        idx,
+        handednessLabel,
+        smoothedScreen,
+        smoothedIso,
+        score,
+        now
+      );
     });
 
-    // Two-hand pinch detection for window resizing
+    // Two-hand pinch distance in aspect-corrected isotropic screen space
     let twoHandPinchDistance: number | null = null;
     let twoHandCenter: { x: number; y: number } | null = null;
     let primaryGesture: GestureType = trackedHands[0]?.gesture ?? 'none';
@@ -142,7 +181,10 @@ export class MediaPipeHandTracker {
     ) {
       const p0 = trackedHands[0].pointer;
       const p1 = trackedHands[1].pointer;
-      twoHandPinchDistance = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+      twoHandPinchDistance = Math.hypot(
+        (p0.x - p1.x) * screenAspect,
+        p0.y - p1.y
+      );
       twoHandCenter = {
         x: (p0.x + p1.x) * 0.5,
         y: (p0.y + p1.y) * 0.5,
@@ -150,20 +192,25 @@ export class MediaPipeHandTracker {
       primaryGesture = 'two-hand-pinch';
     }
 
-    return {
+    const frame: HandTrackingFrame = {
       timestamp: now,
       hands: trackedHands,
       primaryGesture,
       twoHandPinchDistance,
       twoHandCenter,
     };
+    this.lastValidFrame = frame;
+    this.lastValidFrameMs = now;
+    return frame;
   }
 
   public dispose(): void {
     this.landmarker?.close();
     this.landmarker = null;
-    this.smoother.reset();
+    this.screenFilter.reset();
+    this.isoFilter.reset();
     this.recognizer.reset();
+    this.lastValidFrame = null;
     this.status = 'idle';
   }
 }

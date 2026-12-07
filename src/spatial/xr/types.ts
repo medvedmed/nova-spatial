@@ -62,6 +62,8 @@ export interface SpatialWindowState {
   };
 }
 
+export type CameraLensMode = 'rear-ultra' | 'rear-wide' | 'front';
+
 export interface HandLandmark {
   x: number; // Normalized [0, 1] in screen space (mirrored if front camera)
   y: number; // Normalized [0, 1] in screen space
@@ -74,9 +76,12 @@ export interface TrackedHand {
   landmarks: HandLandmark[];
   gesture: GestureType;
   isPinching: boolean;
-  pinchStrength: number; // 0..1
-  /** Screen-normalized [0..1] pointer position (index tip or pinch midpoint) */
+  pinchStrength: number; // 0..1 continuous closeness of thumb & index
+  pinchRatio: number; // Isotropic thumb-index distance / hand-scale
+  /** Screen-normalized [0..1] live pointer position */
   pointer: { x: number; y: number };
+  /** Screen-normalized [0..1] pre-pinch lookback pointer (prevents pinch-shift miss) */
+  stablePointer: { x: number; y: number };
   confidence: number;
 }
 

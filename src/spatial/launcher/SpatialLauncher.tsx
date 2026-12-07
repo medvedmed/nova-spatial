@@ -18,11 +18,11 @@ interface SpatialLauncherProps {
   showHandDebug: boolean;
   gyroEnabled: boolean;
   hasSavedLayout: boolean;
-  cameraFacing: 'environment' | 'user';
+  cameraLensLabel: string;
   onLaunchApp: (appType: SpatialAppType) => void;
   onSaveLayout: () => void;
   onRestoreLayout: () => void;
-  onFlipCamera: () => void;
+  onCycleLens: () => void;
   onRecenter: () => void;
   onToggleHandTracking: () => void;
   onToggleHandDebug: () => void;
@@ -35,11 +35,11 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
   showHandDebug,
   gyroEnabled,
   hasSavedLayout,
-  cameraFacing,
+  cameraLensLabel,
   onLaunchApp,
   onSaveLayout,
   onRestoreLayout,
-  onFlipCamera,
+  onCycleLens,
   onRecenter,
   onToggleHandTracking,
   onToggleHandDebug,
@@ -147,15 +147,13 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
         <button
           type="button"
           className="nova-dock-item"
-          onClick={onFlipCamera}
-          title={`Switch Camera (currently ${cameraFacing === 'environment' ? 'Rear' : 'Front'})`}
+          onClick={onCycleLens}
+          title={`Switch Camera Lens (currently ${cameraLensLabel})`}
         >
           <span className="nova-dock-icon">
             <SwitchCamera size={17} />
           </span>
-          <span className="nova-dock-label">
-            {cameraFacing === 'environment' ? 'Rear' : 'Front'}
-          </span>
+          <span className="nova-dock-label">{cameraLensLabel}</span>
         </button>
 
         <button
