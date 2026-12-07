@@ -1,0 +1,158 @@
+import React from 'react';
+import {
+  Globe,
+  Film,
+  BookmarkCheck,
+  FolderSync,
+  SwitchCamera,
+  Crosshair,
+  Hand,
+  Compass,
+} from 'lucide-react';
+import type { SpatialAppType } from '../xr/types';
+
+interface SpatialLauncherProps {
+  visible: boolean;
+  handTrackingEnabled: boolean;
+  gyroEnabled: boolean;
+  hasSavedLayout: boolean;
+  cameraFacing: 'environment' | 'user';
+  onLaunchApp: (appType: SpatialAppType) => void;
+  onSaveLayout: () => void;
+  onRestoreLayout: () => void;
+  onFlipCamera: () => void;
+  onRecenter: () => void;
+  onToggleHandTracking: () => void;
+  onToggleGyro: () => void;
+}
+
+export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
+  visible,
+  handTrackingEnabled,
+  gyroEnabled,
+  hasSavedLayout,
+  cameraFacing,
+  onLaunchApp,
+  onSaveLayout,
+  onRestoreLayout,
+  onFlipCamera,
+  onRecenter,
+  onToggleHandTracking,
+  onToggleGyro,
+}) => {
+  return (
+    <nav
+      className={`nova-launcher-dock ${visible ? 'is-visible' : 'is-hidden'}`}
+      aria-label="NOVA Spatial Launcher"
+    >
+      <div className="nova-launcher-group">
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={() => onLaunchApp('browser')}
+          title="Open Spatial Browser"
+        >
+          <span className="nova-dock-icon is-sky">
+            <Globe size={18} />
+          </span>
+          <span className="nova-dock-label">Browser</span>
+        </button>
+
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={() => onLaunchApp('video')}
+          title="Open Spatial Cinema"
+        >
+          <span className="nova-dock-icon is-cyan">
+            <Film size={18} />
+          </span>
+          <span className="nova-dock-label">Video</span>
+        </button>
+      </div>
+
+      <div className="nova-dock-divider" />
+
+      <div className="nova-launcher-group">
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={onSaveLayout}
+          title="Save Workspace Layout"
+        >
+          <span className="nova-dock-icon">
+            <BookmarkCheck size={17} />
+          </span>
+          <span className="nova-dock-label">Save</span>
+        </button>
+
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={onRestoreLayout}
+          disabled={!hasSavedLayout}
+          title="Restore Saved Layout"
+        >
+          <span className="nova-dock-icon">
+            <FolderSync size={17} />
+          </span>
+          <span className="nova-dock-label">Restore</span>
+        </button>
+      </div>
+
+      <div className="nova-dock-divider" />
+
+      <div className="nova-launcher-group">
+        <button
+          type="button"
+          className={`nova-dock-item ${handTrackingEnabled ? 'is-active' : ''}`}
+          onClick={onToggleHandTracking}
+          title="Toggle MediaPipe Hand Tracking"
+        >
+          <span className="nova-dock-icon">
+            <Hand size={17} />
+          </span>
+          <span className="nova-dock-label">Hands</span>
+        </button>
+
+        <button
+          type="button"
+          className={`nova-dock-item ${gyroEnabled ? 'is-active' : ''}`}
+          onClick={onToggleGyro}
+          title="Toggle iPhone Gyroscope Room Anchoring"
+        >
+          <span className="nova-dock-icon">
+            <Compass size={17} />
+          </span>
+          <span className="nova-dock-label">Gyro</span>
+        </button>
+
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={onFlipCamera}
+          title={`Switch Camera (currently ${cameraFacing === 'environment' ? 'Rear' : 'Front'})`}
+        >
+          <span className="nova-dock-icon">
+            <SwitchCamera size={17} />
+          </span>
+          <span className="nova-dock-label">
+            {cameraFacing === 'environment' ? 'Rear' : 'Front'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="nova-dock-item"
+          onClick={onRecenter}
+          title="Recenter Spatial Room"
+        >
+          <span className="nova-dock-icon">
+            <Crosshair size={17} />
+          </span>
+          <span className="nova-dock-label">Center</span>
+        </button>
+      </div>
+    </nav>
+  );
+};

@@ -1,0 +1,95 @@
+export type XRPlatformTarget = 'iphone-passthrough' | 'webxr-quest' | 'webxr-visionos';
+
+export type WindowPositionMode = 'room-anchored' | 'follow-me';
+
+export type SpatialAppType = 'browser' | 'video';
+
+export type GestureType =
+  | 'none'
+  | 'point'
+  | 'pinch'
+  | 'open-palm'
+  | 'fist'
+  | 'two-hand-pinch';
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface EulerAngles {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SpatialWindowState {
+  id: string;
+  appType: SpatialAppType;
+  title: string;
+  position: Vec3;
+  rotation: EulerAngles;
+  /** Width in CSS pixels (mapped to 3D world units via CSS3D scale) */
+  width: number;
+  /** Height in CSS pixels */
+  height: number;
+  /** Uniform 3D scale multiplier (e.g. 0.6 to 1.8) */
+  scale: number;
+  positioningMode: WindowPositionMode;
+  /** Relative offset from camera when in follow-me mode */
+  followOffset: Vec3;
+  zIndexOrder: number;
+  appState?: {
+    url?: string;
+    videoTime?: number;
+    videoTitle?: string;
+  };
+}
+
+export interface HandLandmark {
+  x: number; // Normalized [0, 1] in screen space (mirrored if front camera)
+  y: number; // Normalized [0, 1] in screen space
+  z: number; // Relative depth
+}
+
+export interface TrackedHand {
+  id: number;
+  handedness: 'Left' | 'Right';
+  landmarks: HandLandmark[];
+  gesture: GestureType;
+  isPinching: boolean;
+  pinchStrength: number; // 0..1
+  /** Screen-normalized [0..1] pointer position (index tip or pinch midpoint) */
+  pointer: { x: number; y: number };
+  confidence: number;
+}
+
+export interface HandTrackingFrame {
+  timestamp: number;
+  hands: TrackedHand[];
+  primaryGesture: GestureType;
+  twoHandPinchDistance: number | null;
+  twoHandCenter: { x: number; y: number } | null;
+}
+
+export interface WorkspaceLayoutSnapshot {
+  version: 1;
+  savedAt: string;
+  windows: SpatialWindowState[];
+}
+
+export interface SpatialSessionCapabilities {
+  platform: XRPlatformTarget;
+  supportsCameraPassthrough: boolean;
+  supportsWebXRImmersiveAR: boolean;
+  supportsWebXRHandTracking: boolean;
+  supportsDeviceOrientation: boolean;
+}
+
+export interface SpatialSessionProvider {
+  readonly platform: XRPlatformTarget;
+  detectCapabilities(): Promise<SpatialSessionCapabilities>;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
