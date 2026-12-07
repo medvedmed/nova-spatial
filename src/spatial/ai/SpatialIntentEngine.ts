@@ -5,7 +5,7 @@ export interface SpatialTargetCandidate {
   kind: 'grab-bar' | 'interactive';
   el: HTMLElement;
   windowId?: string;
-  /** Exact screen-space center of target (computed via 3D projection for CSS3D, rect for fixed HUD) */
+  /** Exact screen-space center of target */
   screenCenterX: number;
   screenCenterY: number;
   /** Exact screen-space hit bounds */
@@ -20,51 +20,60 @@ export interface SpatialIntentOutput {
   /** Magnetically stabilized visual cursor position in screen px */
   cursorX: number;
   cursorY: number;
-  /** Adaptive AI pinch state (accounts for user's hand geometry + closure velocity + occlusion) */
+  /** True smoothed 1:1 fingertip position in screen px (for tether line) */
+  rawFingerX: number;
+  rawFingerY: number;
+  /** Adaptive AI pinch state */
   isPinching: boolean;
-  /** Continuous 0..1 pinch progress adapted to this user's hand */
+  /** Continuous 0..1 pinch closeness adapted to this user's hand */
   pinchConfidence: number;
+  /** Continuous 0..1 Smart Dwell progress (auto-clicks interactive buttons at 1.0) */
+  dwellProgress: number;
   /** The target the AI predicts the user intends to interact with */
   lockedTarget: SpatialTargetCandidate | null;
-  /** True on the exact frame a deliberate click/activation should fire */
+  /** True on the exact frame a deliberate click/activation should fire (via Pinch OR Smart Dwell) */
   triggerClick: boolean;
-  /** True while holding the bottom grab bar to move a window */
+  /** True while holding the middle bottom grab bar to move a window */
   isGrabbingWindow: boolean;
   grabWindowId: string | null;
   /** Human-readable HUD status describing what the AI understands */
   intentLabel: string | null;
 }
 
+const DWELL_DURATION_MS = 850;
+const DWELL_FLICKER_GRACE_MS = 180;
+
 /**
  * On-Device Spatial Interaction AI Engine.
  *
- * Makes mid-air rear-camera hand control smooth and predictable without requiring
- * manual calibration or a chatbot:
- * 1. Online Self-Calibrating Pinch Model: adapts continuously to the user's open/closed
- *    hand ratio + finger closure velocity so pinch never fails on different hands/angles.
- * 2. Occlusion & Edge Guard: freezes gesture state transitions when a hand flickers near
- *    camera edges or turns sideways, eliminating phantom taps.
- * 3. Magnetic Target Snapping + Trajectory Scoring: smoothly attracts the cursor toward
- *    nearby buttons or the bottom-middle move bar to cancel human mid-air hand tremor.
- * 4. Pinch-Approach Lock: locks onto the intended button as thumb & index start closing,
- *    preventing downward index-finger shift from missing the target.
+ * Combines:
+ * 1. Self-calibrating light-pinch detection (no fist-pose blocking; accounts for phalanx-center geometry).
+ * 2. Smart Dwell Auto-Click (~0.85s hold on any button clicks hands-free without pinching).
+ * 3. Magnetic Target Snapping (46px halo) + Pinch-Approach Lock so finger motion never misses buttons.
+ * 4. Strict Middle-Bottom-Bar Window Moving (nothing else ever drags a window).
  */
 export class SpatialIntentEngine {
-  // Adaptive pinch distribution (continuously tuned to the user's hand)
-  private observedOpenRatio = 0.78;
-  private observedClosedRatio = 0.24;
+  // Adaptive pinch distribution
+  private observedOpenRatio = 0.84;
+  private observedClosedRatio = 0.32;
   private prevRatio: number | null = null;
   private prevTimeMs: number | null = null;
   private pinchState = false;
   private pinchLockStartMs = 0;
 
   // Cursor velocity & magnetic target state
-  private smoothCursorX: number | null = null;
-  private smoothCursorY: number | null = null;
+  private smoothFingerX: number | null = null;
+  private smoothFingerY: number | null = null;
   private velX = 0;
   private velY = 0;
   private lockedTargetId: string | null = null;
   private lockedTargetHoldUntilMs = 0;
+
+  // Smart Dwell state
+  private dwellTargetId: string | null = null;
+  private dwellStartMs = 0;
+  private dwellLostSinceMs: number | null = null;
+  private dwellFiredForTarget = false;
 
   // Click / Grab state machine
   private lastClickMs = 0;
@@ -80,99 +89,92 @@ export class SpatialIntentEngine {
     viewportH: number,
     nowMs: number
   ): SpatialIntentOutput {
-    const rawX = hand.pointer.x * viewportW;
-    const rawY = hand.pointer.y * viewportH;
+    const inX = hand.pointer.x * viewportW;
+    const inY = hand.pointer.y * viewportH;
 
-    // 1. Frame-edge occlusion guard (if fingertips are nearly off-screen, hold steady)
+    // 1. Frame-edge occlusion guard
     const nearEdge =
-      hand.pointer.x < 0.02 ||
-      hand.pointer.x > 0.98 ||
-      hand.pointer.y < 0.02 ||
-      hand.pointer.y > 0.98;
+      hand.pointer.x < 0.015 ||
+      hand.pointer.x > 0.985 ||
+      hand.pointer.y < 0.015 ||
+      hand.pointer.y > 0.985;
 
-    // 2. Online Adaptive Pinch Classifier (distance + closure velocity + hysteresis)
+    // 2. Online Adaptive Light-Pinch Classifier (never blocked by curled other fingers!)
     const ratio = hand.pinchRatio;
     const dtSec =
       this.prevTimeMs !== null
         ? Math.max(0.012, (nowMs - this.prevTimeMs) / 1000)
         : 0.033;
     const closureVelocity =
-      this.prevRatio !== null ? (ratio - this.prevRatio) / dtSec : 0; // negative = closing fast
+      this.prevRatio !== null ? (ratio - this.prevRatio) / dtSec : 0;
     this.prevRatio = ratio;
     this.prevTimeMs = nowMs;
 
-    // Continuously adapt open/closed bounds cleanly without drifting too far
-    if (!nearEdge && ratio > 0.56 && ratio < 1.35) {
+    if (!nearEdge && ratio > 0.62 && ratio < 1.4) {
       this.observedOpenRatio = this.observedOpenRatio * 0.985 + ratio * 0.015;
     }
-    if (!nearEdge && ratio < 0.34 && ratio > 0.05) {
+    if (!nearEdge && ratio < 0.44 && ratio > 0.08) {
       this.observedClosedRatio =
         this.observedClosedRatio * 0.96 + ratio * 0.04;
     }
 
     const span = Math.max(0.24, this.observedOpenRatio - this.observedClosedRatio);
-    // Adaptive enter/exit thresholds — generous enough for back-of-hand rear camera
+    // Natural fingertip-pad contact sits around 0.40-0.50 in MediaPipe phalanx-center units
     const baseEnter = Math.min(
-      0.47,
-      Math.max(0.36, this.observedClosedRatio + span * 0.36)
+      0.54,
+      Math.max(0.45, this.observedClosedRatio + span * 0.42)
     );
-    const fastCloseBonus = closureVelocity < -0.85 ? 0.05 : 0;
+    const fastCloseBonus = closureVelocity < -0.7 ? 0.05 : 0;
     const enterThreshold = baseEnter + fastCloseBonus;
-    const exitThreshold = Math.min(0.62, baseEnter + 0.14);
+    const exitThreshold = Math.min(0.66, baseEnter + 0.13);
 
     if (!nearEdge) {
-      const wasPinching = this.pinchState;
-      if (wasPinching) {
-        // Stay pinched until clearly opened past exitThreshold
+      if (this.pinchState) {
         this.pinchState = ratio < exitThreshold;
-      } else {
-        // Enter pinch if below adaptive threshold (and not a closed fist unless already targeting grab)
-        const isDeliberateShape = hand.gesture !== 'fist' || ratio < 0.34;
-        if (isDeliberateShape && ratio < enterThreshold) {
-          this.pinchState = true;
-          this.pinchLockStartMs = nowMs;
-          this.clickFiredThisPinch = false;
-        }
+      } else if (ratio < enterThreshold) {
+        this.pinchState = true;
+        this.pinchLockStartMs = nowMs;
+        this.clickFiredThisPinch = false;
       }
     }
 
     const normalizedProgress =
-      1 - (ratio - (baseEnter - 0.04)) / Math.max(0.25, span * 0.85);
+      1 - (ratio - (baseEnter - 0.03)) / Math.max(0.24, span * 0.85);
     const pinchConfidence = this.pinchState
       ? 1
-      : Math.max(0, Math.min(0.95, normalizedProgress));
+      : Math.max(0, Math.min(0.96, normalizedProgress));
 
-    // 3. Smooth raw cursor & track velocity
-    if (this.smoothCursorX === null || this.smoothCursorY === null) {
-      this.smoothCursorX = rawX;
-      this.smoothCursorY = rawY;
+    // 3. Smooth raw fingertip & track velocity
+    if (this.smoothFingerX === null || this.smoothFingerY === null) {
+      this.smoothFingerX = inX;
+      this.smoothFingerY = inY;
       this.velX = 0;
       this.velY = 0;
     } else {
-      const prevX = this.smoothCursorX;
-      const prevY = this.smoothCursorY;
-      // More calm when approaching a pinch or hovering, more responsive while dragging
+      const prevX = this.smoothFingerX;
+      const prevY = this.smoothFingerY;
       const alpha = this.grabbingWindowId
-        ? 0.52
+        ? 0.55
         : pinchConfidence > 0.55
-          ? 0.24
-          : 0.38;
-      this.smoothCursorX = prevX + (rawX - prevX) * alpha;
-      this.smoothCursorY = prevY + (rawY - prevY) * alpha;
-      this.velX = (this.smoothCursorX - prevX) / dtSec;
-      this.velY = (this.smoothCursorY - prevY) / dtSec;
+          ? 0.25
+          : 0.4;
+      this.smoothFingerX = prevX + (inX - prevX) * alpha;
+      this.smoothFingerY = prevY + (inY - prevY) * alpha;
+      this.velX = (this.smoothFingerX - prevX) / dtSec;
+      this.velY = (this.smoothFingerY - prevY) / dtSec;
     }
 
-    let cursorX = this.smoothCursorX;
-    let cursorY = this.smoothCursorY;
+    const rawFingerX = this.smoothFingerX;
+    const rawFingerY = this.smoothFingerY;
+    let cursorX = rawFingerX;
+    let cursorY = rawFingerY;
 
     // 4. Magnetic Target Prediction & Pinch-Approach Lock
     let bestTarget: SpatialTargetCandidate | null = null;
 
     if (!this.grabbingWindowId) {
-      // If thumb & index are closing on a recently locked target, freeze lock briefly so click never slips
       if (
-        (this.pinchState || pinchConfidence > 0.58) &&
+        (this.pinchState || pinchConfidence > 0.52) &&
         this.lockedTargetId &&
         nowMs < this.lockedTargetHoldUntilMs
       ) {
@@ -184,39 +186,35 @@ export class SpatialIntentEngine {
         let bestScore = Infinity;
 
         for (const c of candidates) {
-          // Distance from cursor to target's exact bounding box (0 if inside!)
-          const dxBox = Math.max(c.minX - cursorX, 0, cursorX - c.maxX);
-          const dyBox = Math.max(c.minY - cursorY, 0, cursorY - c.maxY);
+          const dxBox = Math.max(c.minX - rawFingerX, 0, rawFingerX - c.maxX);
+          const dyBox = Math.max(c.minY - rawFingerY, 0, rawFingerY - c.maxY);
           const edgeDist = Math.hypot(dxBox, dyBox);
 
-          // Generous magnetic halo: 44px around middle bottom move bar, 30px around buttons
-          const magnetRadius = c.kind === 'grab-bar' ? 44 : 30;
+          // Generous magnetic halo: 50px around middle bottom move bar, 44px around buttons
+          const magnetRadius = c.kind === 'grab-bar' ? 50 : 44;
           if (edgeDist > magnetRadius) continue;
 
-          // Center tie-breaker + hysteresis bonus for keeping currently locked target steady
           const centerDist = Math.hypot(
-            cursorX - c.screenCenterX,
-            cursorY - c.screenCenterY
+            rawFingerX - c.screenCenterX,
+            rawFingerY - c.screenCenterY
           );
-          const hysteresisBonus = c.id === this.lockedTargetId ? -14 : 0;
+          const hysteresisBonus = c.id === this.lockedTargetId ? -16 : 0;
 
-          // Trajectory bonus: favor targets the hand is moving toward
           let trajectoryBonus = 0;
           const speed = Math.hypot(this.velX, this.velY);
-          if (speed > 40 && centerDist > 4) {
+          if (speed > 35 && centerDist > 4) {
             const dot =
-              ((c.screenCenterX - cursorX) * this.velX +
-                (c.screenCenterY - cursorY) * this.velY) /
+              ((c.screenCenterX - rawFingerX) * this.velX +
+                (c.screenCenterY - rawFingerY) * this.velY) /
               (centerDist * speed);
-            if (dot > 0.4) trajectoryBonus = -8 * dot;
+            if (dot > 0.35) trajectoryBonus = -9 * dot;
           }
 
-          // Bottom grab bar gets slight priority when directly inside its zone
-          const grabPriority = c.kind === 'grab-bar' && edgeDist < 12 ? -10 : 0;
+          const grabPriority = c.kind === 'grab-bar' && edgeDist < 14 ? -10 : 0;
 
           const score =
-            edgeDist * 2.2 +
-            centerDist * 0.28 +
+            edgeDist * 2.1 +
+            centerDist * 0.25 +
             hysteresisBonus +
             trajectoryBonus +
             grabPriority;
@@ -230,39 +228,83 @@ export class SpatialIntentEngine {
 
       if (bestTarget) {
         this.lockedTargetId = bestTarget.id;
-        // Keep target frozen for 300ms while user completes pinch closure
-        if (pinchConfidence < 0.6) {
-          this.lockedTargetHoldUntilMs = nowMs + 300;
+        if (pinchConfidence < 0.58) {
+          this.lockedTargetHoldUntilMs = nowMs + 340;
         }
-        // Soft magnetic pull toward target center (cancels mid-air hand tremor)
-        const pull = bestTarget.kind === 'grab-bar' ? 0.55 : 0.62;
-        cursorX = cursorX + (bestTarget.screenCenterX - cursorX) * pull;
-        cursorY = cursorY + (bestTarget.screenCenterY - cursorY) * pull;
+        // Snap cursor smoothly onto target center (eliminates mid-air tremor)
+        const pull = bestTarget.kind === 'grab-bar' ? 0.65 : 0.78;
+        cursorX = rawFingerX + (bestTarget.screenCenterX - rawFingerX) * pull;
+        cursorY = rawFingerY + (bestTarget.screenCenterY - rawFingerY) * pull;
       } else {
         this.lockedTargetId = null;
       }
     }
 
-    // 5. Execute Instant Click (for buttons/search) OR Bottom-Bar Move (strictly for grab-bar!)
+    // 5. Smart Dwell Auto-Click (~0.85s hold on any interactive button) + Instant Light-Pinch Click + Bottom-Bar Move
     let triggerClick = false;
+    let dwellProgress = 0;
     let intentLabel: string | null = null;
 
+    if (
+      !this.grabbingWindowId &&
+      !this.pinchState &&
+      bestTarget?.kind === 'interactive'
+    ) {
+      if (this.dwellTargetId !== bestTarget.id) {
+        this.dwellTargetId = bestTarget.id;
+        this.dwellStartMs = nowMs;
+        this.dwellLostSinceMs = null;
+        this.dwellFiredForTarget = false;
+      } else {
+        this.dwellLostSinceMs = null;
+        if (!this.dwellFiredForTarget) {
+          const elapsed = nowMs - this.dwellStartMs;
+          dwellProgress = Math.max(0, Math.min(1, elapsed / DWELL_DURATION_MS));
+          if (
+            elapsed >= DWELL_DURATION_MS &&
+            nowMs - this.lastClickMs > 380
+          ) {
+            triggerClick = true;
+            this.dwellFiredForTarget = true;
+            this.lastClickMs = nowMs;
+            this.transientLabel = `Clicked · ${bestTarget.label}`;
+            this.transientLabelUntilMs = nowMs + 850;
+            dwellProgress = 0;
+          }
+        }
+      }
+    } else if (!bestTarget && this.dwellTargetId !== null) {
+      // Short 180ms grace period so 1-frame tracking jitter doesn't wipe dwell progress
+      if (this.dwellLostSinceMs === null) {
+        this.dwellLostSinceMs = nowMs;
+      } else if (nowMs - this.dwellLostSinceMs > DWELL_FLICKER_GRACE_MS) {
+        this.dwellTargetId = null;
+        this.dwellLostSinceMs = null;
+        this.dwellFiredForTarget = false;
+      }
+    } else if (bestTarget?.kind === 'grab-bar') {
+      this.dwellTargetId = null;
+      this.dwellLostSinceMs = null;
+      this.dwellFiredForTarget = false;
+    }
+
+    // 6. Pinch actions (Instant Click on buttons OR Exclusive 3D Drag on middle bottom bar)
     if (this.pinchState) {
       if (this.grabbingWindowId) {
         intentLabel = 'Moving Window';
       } else if (bestTarget?.kind === 'grab-bar' && bestTarget.windowId) {
-        // Strictly move ONLY when grabbing the middle bottom line!
         this.grabbingWindowId = bestTarget.windowId;
         intentLabel = 'Moving Window';
       } else if (
         bestTarget?.kind === 'interactive' &&
         !this.clickFiredThisPinch &&
-        nowMs - this.lastClickMs > 360 &&
-        nowMs - this.pinchLockStartMs >= 25
+        !triggerClick &&
+        nowMs - this.lastClickMs > 340 &&
+        nowMs - this.pinchLockStartMs >= 16
       ) {
-        // Instant responsive click on confirmed pinch (no waiting for release!)
         triggerClick = true;
         this.clickFiredThisPinch = true;
+        this.dwellFiredForTarget = true; // prevent dwell double-click right after pinch
         this.lastClickMs = nowMs;
         this.transientLabel = `Clicked · ${bestTarget.label}`;
         this.transientLabelUntilMs = nowMs + 850;
@@ -270,27 +312,31 @@ export class SpatialIntentEngine {
       } else if (nowMs < this.transientLabelUntilMs && this.transientLabel) {
         intentLabel = this.transientLabel;
       } else {
-        intentLabel = 'Pinch';
+        intentLabel = 'Pinch Active';
       }
     } else {
-      // Unpinched
       this.grabbingWindowId = null;
       this.clickFiredThisPinch = false;
 
       if (nowMs < this.transientLabelUntilMs && this.transientLabel) {
         intentLabel = this.transientLabel;
       } else if (bestTarget?.kind === 'grab-bar') {
-        intentLabel = 'Pinch Bar to Move';
+        intentLabel = 'Pinch Bottom Bar to Move';
       } else if (bestTarget?.kind === 'interactive') {
-        intentLabel = `Pinch · ${bestTarget.label}`;
+        intentLabel = this.dwellFiredForTarget
+          ? bestTarget.label
+          : `Pinch or Hold · ${bestTarget.label}`;
       }
     }
 
     return {
       cursorX,
       cursorY,
+      rawFingerX,
+      rawFingerY,
       isPinching: this.pinchState,
       pinchConfidence,
+      dwellProgress,
       lockedTarget: bestTarget,
       triggerClick,
       isGrabbingWindow: Boolean(this.grabbingWindowId),
@@ -303,11 +349,14 @@ export class SpatialIntentEngine {
     this.prevRatio = null;
     this.prevTimeMs = null;
     this.pinchState = false;
-    this.smoothCursorX = null;
-    this.smoothCursorY = null;
+    this.smoothFingerX = null;
+    this.smoothFingerY = null;
     this.velX = 0;
     this.velY = 0;
     this.lockedTargetId = null;
+    this.dwellTargetId = null;
+    this.dwellLostSinceMs = null;
+    this.dwellFiredForTarget = false;
     this.grabbingWindowId = null;
     this.clickFiredThisPinch = false;
   }

@@ -439,6 +439,8 @@ export function App() {
           windows={windows}
           focusedWindowId={focusedWindowId}
           handFrameRef={handFrameRef}
+          videoElRef={videoElRef}
+          isMirrored={lensMode === 'front'}
           gyroEnabled={gyroEnabled}
           showHandDebug={showHandDebug}
           recenterSignal={recenterSignal}
@@ -589,26 +591,27 @@ export function App() {
             </div>
             <h1>NOVA Spatial</h1>
             <p>
-              iPhone-first spatial workspace with adaptive magnetic hand aiming,
-              self-calibrating pinch detection, and 3D translucent glass windows.
+              Vision Pro-inspired hand occlusion keeps your real hand visible
+              on top of floating windows with magnetic aim, light-pinch, and
+              Smart Dwell auto-click.
             </p>
 
             <div className="nova-gesture-hints">
               <div className="nova-hint-item">
-                <strong>Smart Aim &amp; Pinch</strong>
-                <span>Cursor magnetically locks onto buttons</span>
+                <strong>Hand On Top</strong>
+                <span>Your real fingers appear over windows</span>
+              </div>
+              <div className="nova-hint-item">
+                <strong>Pinch or Hold</strong>
+                <span>Light pinch or hold 0.8s to click</span>
               </div>
               <div className="nova-hint-item">
                 <strong>Bottom Bar Move</strong>
-                <span>Catch middle bottom line to move</span>
+                <span>Pinch middle bottom line to move</span>
               </div>
               <div className="nova-hint-item">
                 <strong>2-Hand Pinch</strong>
                 <span>Resize window smoothly</span>
-              </div>
-              <div className="nova-hint-item">
-                <strong>Open Palm</strong>
-                <span>Hold 1s to toggle dock</span>
               </div>
             </div>
 

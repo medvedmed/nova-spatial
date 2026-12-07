@@ -108,15 +108,25 @@ body,
   display: block;
 }
 
-/* Spatial Hand Cursor Reticle + Continuous Pinch Meter */
+/* Top-Layer Real-Hand Occlusion Canvas (renders real camera hand ON TOP OF windows) */
+.nova-hand-occlusion-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 52;
+}
+
+/* Spatial Hand Cursor Reticle + Dual Pinch & Smart Dwell Rings */
 .nova-spatial-cursor {
   position: fixed;
   top: 0;
   left: 0;
-  width: 38px;
-  height: 38px;
-  margin-left: -19px;
-  margin-top: -19px;
+  width: 46px;
+  height: 46px;
+  margin-left: -23px;
+  margin-top: -23px;
   pointer-events: none;
   z-index: 60;
   display: flex;
@@ -129,7 +139,7 @@ body,
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   border: 2px solid rgba(56, 189, 248, 0.95);
   box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
   transition: transform 0.1s ease, background 0.1s ease;
@@ -138,12 +148,12 @@ body,
 .nova-spatial-cursor.is-interactive .nova-cursor-core {
   transform: scale(1.25);
   border-color: #ffffff;
-  background: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.65);
   box-shadow: 0 0 18px rgba(56, 189, 248, 0.9);
 }
 
 .nova-spatial-cursor.is-pinching .nova-cursor-core {
-  transform: scale(0.8);
+  transform: scale(0.82);
   background: #22d3ee;
   border-color: #ffffff;
   box-shadow: 0 0 24px rgba(34, 211, 238, 1);
@@ -152,8 +162,8 @@ body,
 .nova-pinch-ring {
   position: absolute;
   inset: 0;
-  width: 38px;
-  height: 38px;
+  width: 46px;
+  height: 46px;
   transform: rotate(-90deg);
 }
 
@@ -169,6 +179,13 @@ body,
   stroke-width: 2.8;
   stroke-linecap: round;
   transition: stroke 0.1s ease;
+}
+
+.nova-dwell-ring-fill {
+  fill: none;
+  stroke: #34d399;
+  stroke-width: 2.6;
+  stroke-linecap: round;
 }
 
 .nova-spatial-cursor.is-pinching .nova-pinch-ring-fill {

@@ -61,8 +61,9 @@ export class GestureRecognizer {
     const pinchRatio = pinchDist / handScale;
 
     const wasPinching = this.prevPinchState.get(handId) ?? false;
-    const pinchEnterThreshold = 0.37;
-    const pinchExitThreshold = 0.50;
+    // MediaPipe landmarks 4 & 8 are phalanx centers (~0.40-0.48 apart when finger pads touch)
+    const pinchEnterThreshold = 0.48;
+    const pinchExitThreshold = 0.60;
 
     const isPinching = wasPinching
       ? pinchRatio < pinchExitThreshold
@@ -71,7 +72,7 @@ export class GestureRecognizer {
     this.prevPinchState.set(handId, isPinching);
 
     // Continuous 0..1 pinch approach gauge (reaches 1.0 when pinched)
-    const rawStrength = 1 - (pinchRatio - 0.34) / 0.44;
+    const rawStrength = 1 - (pinchRatio - 0.44) / 0.42;
     const pinchStrength = isPinching
       ? 1
       : Math.max(0, Math.min(0.95, rawStrength));

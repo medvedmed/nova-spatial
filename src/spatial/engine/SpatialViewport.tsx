@@ -15,17 +15,8 @@ import {
   SpatialIntentEngine,
   type SpatialTargetCandidate,
 } from '../ai/SpatialIntentEngine';
+import { HandOcclusionRenderer } from '../handTracking/HandOcclusionRenderer';
 import { SpatialWindowFrame } from '../windows/SpatialWindowFrame';
-
-// Standard MediaPipe 21-landmark bone connections
-const HAND_CONNECTIONS: Array<[number, number]> = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [17, 18], [18, 19], [19, 20],
-  [0, 17],
-];
 
 const CSS3D_BASE_SCALE = 0.003;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -117,6 +108,8 @@ interface SpatialViewportProps {
   windows: SpatialWindowState[];
   focusedWindowId: string | null;
   handFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
+  videoElRef: React.MutableRefObject<HTMLVideoElement | null>;
+  isMirrored: boolean;
   gyroEnabled: boolean;
   showHandDebug: boolean;
   recenterSignal: number;
@@ -129,17 +122,12 @@ interface SpatialViewportProps {
   onNotify: (msg: string) => void;
 }
 
-interface HandMeshGroup {
-  group: THREE.Group;
-  joints: THREE.Mesh[];
-  bones: THREE.LineSegments;
-  bonePositions: Float32Array;
-}
-
 export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   windows,
   focusedWindowId,
   handFrameRef,
+  videoElRef,
+  isMirrored,
   gyroEnabled,
   showHandDebug,
   recenterSignal,
@@ -154,6 +142,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const webglHostRef = useRef<HTMLDivElement | null>(null);
   const css3dHostRef = useRef<HTMLDivElement | null>(null);
+  const handCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const cssSceneRef = useRef<THREE.Scene | null>(null);
@@ -171,12 +160,19 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
   const cursorElRef = useRef<HTMLDivElement | null>(null);
   const cursorRingRef = useRef<SVGCircleElement | null>(null);
+  const dwellRingRef = useRef<SVGCircleElement | null>(null);
   const prevHoveredWinRef = useRef<string | null>(null);
   const prevHoveredElRef = useRef<HTMLElement | null>(null);
   const prevGestureLabelRef = useRef<string | null>(null);
 
-  // On-device Spatial Interaction AI Engine
+  // On-device Spatial Interaction AI Engine + Real-Hand Top-Layer Occlusion Renderer
   const intentEngineRef = useRef<SpatialIntentEngine>(new SpatialIntentEngine());
+  const handOcclusionRef = useRef<HandOcclusionRenderer>(
+    new HandOcclusionRenderer()
+  );
+
+  const isMirroredRef = useRef(isMirrored);
+  isMirroredRef.current = isMirrored;
 
   // Camera orientation refs
   const touchLookRef = useRef({
@@ -495,45 +491,6 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     horizonRing.position.set(0, -1.15, 0);
     webglScene.add(horizonRing);
 
-    const createHandGroup = (): HandMeshGroup => {
-      const group = new THREE.Group();
-      group.visible = false;
-
-      const jointGeo = new THREE.SphereGeometry(0.0055, 8, 8);
-      const joints: THREE.Mesh[] = [];
-      for (let i = 0; i < 21; i++) {
-        const isTip = i === 4 || i === 8;
-        const mat = new THREE.MeshBasicMaterial({
-          color: isTip ? 0x38bdf8 : 0xe0f2fe,
-          transparent: true,
-          opacity: isTip ? 0.94 : 0.7,
-        });
-        const mesh = new THREE.Mesh(jointGeo, mat);
-        if (isTip) mesh.scale.setScalar(1.35);
-        joints.push(mesh);
-        group.add(mesh);
-      }
-
-      const bonePositions = new Float32Array(HAND_CONNECTIONS.length * 2 * 3);
-      const boneGeo = new THREE.BufferGeometry();
-      boneGeo.setAttribute(
-        'position',
-        new THREE.BufferAttribute(bonePositions, 3)
-      );
-      const boneMat = new THREE.LineBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.5,
-      });
-      const bones = new THREE.LineSegments(boneGeo, boneMat);
-      group.add(bones);
-
-      webglScene.add(group);
-      return { group, joints, bones, bonePositions };
-    };
-
-    const handGroups = [createHandGroup(), createHandGroup()];
-
     const handleResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -819,7 +776,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         obj.scale.set(s, s, s);
       }
 
-      // 3. Hand tracking + On-Device Spatial Intent AI Engine
+      // 3. Top-Layer Real-Hand Occlusion + On-Device Spatial Intent AI Engine
       const handFrame = handFrameRef.current;
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -827,63 +784,17 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       const now = performance.now();
       const hands = handFrame?.hands ?? [];
       const aux = auxGestureRef.current;
+      const handCanvas = handCanvasRef.current;
 
       if (hands.length > 0) {
-        // Render 3D hand skeletons
-        for (let hi = 0; hi < 2; hi++) {
-          const hg = handGroups[hi];
-          const hand = hands[hi];
-          if (!hand) {
-            hg.group.visible = false;
-            continue;
-          }
-          hg.group.visible = true;
-          hg.group.position.copy(camera.position);
-          hg.group.quaternion.copy(camera.quaternion);
-
-          const depth = -1.05;
-          const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-          const halfH = Math.abs(depth) * tanHalfFov;
-          const halfW = halfH * camera.aspect;
-
-          hg.bones.visible = debugMode;
-
-          for (let li = 0; li < 21; li++) {
-            const lm = hand.landmarks[li];
-            const x3 = (lm.x - 0.5) * 2 * halfW;
-            const y3 = -(lm.y - 0.5) * 2 * halfH;
-            const z3 = depth - lm.z * 0.35;
-            hg.joints[li].position.set(x3, y3, z3);
-
-            const isTip = li === 4 || li === 8;
-            hg.joints[li].visible = debugMode || isTip;
-
-            if (isTip) {
-              const mat = hg.joints[li].material as THREE.MeshBasicMaterial;
-              mat.color.setHex(hand.isPinching ? 0x22d3ee : 0x38bdf8);
-              hg.joints[li].scale.setScalar(
-                hand.isPinching ? 1.7 : 1.15 + hand.pinchStrength * 0.45
-              );
-            }
-          }
-
-          if (debugMode) {
-            let ptr = 0;
-            for (const [a, b] of HAND_CONNECTIONS) {
-              const pa = hg.joints[a].position;
-              const pb = hg.joints[b].position;
-              hg.bonePositions[ptr++] = pa.x;
-              hg.bonePositions[ptr++] = pa.y;
-              hg.bonePositions[ptr++] = pa.z;
-              hg.bonePositions[ptr++] = pb.x;
-              hg.bonePositions[ptr++] = pb.y;
-              hg.bonePositions[ptr++] = pb.z;
-            }
-            hg.bones.geometry.attributes.position.needsUpdate = true;
-          }
-        }
-
         const primary = hands[0];
+        let tether = {
+          fromX: primary.pointer.x * w,
+          fromY: primary.pointer.y * h,
+          toX: primary.pointer.x * w,
+          toY: primary.pointer.y * h,
+          active: false,
+        };
 
         // A. Open palm -> toggle dock (deliberate 1s hold)
         if (primary.gesture === 'open-palm' && hands.length === 1) {
@@ -965,6 +876,14 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             now
           );
 
+          tether = {
+            fromX: intent.rawFingerX,
+            fromY: intent.rawFingerY,
+            toX: intent.cursorX,
+            toY: intent.cursorY,
+            active: Boolean(intent.lockedTarget && !intent.isGrabbingWindow),
+          };
+
           // Highlight magnetically locked element (button or middle bottom bar)
           const targetEl = intent.isGrabbingWindow
             ? null
@@ -983,7 +902,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             setHoveredWindowId(hoveredWin);
           }
 
-          // Execute instant AI-confirmed click on buttons / search bar / dock
+          // Execute AI-confirmed click (via Light Pinch OR Smart Dwell)
           if (intent.triggerClick && intent.lockedTarget?.el) {
             const el = intent.lockedTarget.el;
             if (el.tagName === 'INPUT') {
@@ -1079,7 +998,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
               : intent.intentLabel
           );
 
-          // Direct DOM cursor + adaptive pinch meter ring update
+          // Direct DOM cursor + Pinch Ring + Smart Dwell Ring update
           const cursorEl = cursorElRef.current;
           if (cursorEl) {
             cursorEl.style.display = 'flex';
@@ -1092,15 +1011,41 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           }
           const ringEl = cursorRingRef.current;
           if (ringEl) {
-            const circumference = 94.25;
+            const pinchCircumference = 87.96;
             ringEl.style.strokeDashoffset = `${
-              circumference * (1 - intent.pinchConfidence)
+              pinchCircumference * (1 - intent.pinchConfidence)
+            }`;
+          }
+          const dwellEl = dwellRingRef.current;
+          if (dwellEl) {
+            const dwellCircumference = 116.24;
+            dwellEl.style.strokeDashoffset = `${
+              dwellCircumference * (1 - intent.dwellProgress)
             }`;
           }
         }
+
+        // Composite real camera hand ON TOP OF floating Browser/Video windows!
+        if (handCanvas) {
+          handOcclusionRef.current.render(
+            handCanvas,
+            videoElRef.current,
+            hands,
+            isMirroredRef.current,
+            debugMode,
+            tether
+          );
+        }
       } else {
-        handGroups[0].group.visible = false;
-        handGroups[1].group.visible = false;
+        if (handCanvas) {
+          handOcclusionRef.current.render(
+            handCanvas,
+            null,
+            [],
+            isMirroredRef.current,
+            false
+          );
+        }
         intentEngineRef.current.reset();
         const cursorEl = cursorElRef.current;
         if (cursorEl) {
@@ -1133,7 +1078,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       webglHost.removeChild(webglRenderer.domElement);
       css3dHost.removeChild(cssRenderer.domElement);
     };
-  }, [handFrameRef, clampFollowOffset]);
+  }, [handFrameRef, videoElRef, clampFollowOffset]);
 
   // Synchronize CSS3DObject nodes with `windows` prop
   useEffect(() => {
@@ -1366,23 +1311,44 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         );
       })}
 
-      {/* Spatial Hand Cursor Reticle + Continuous Adaptive Pinch Meter Ring */}
+      {/* Top-Layer Real-Hand Occlusion Canvas (renders real camera hand ON TOP OF windows!) */}
+      {createPortal(
+        <canvas
+          ref={handCanvasRef}
+          className="nova-hand-occlusion-canvas"
+          aria-hidden="true"
+        />,
+        document.body
+      )}
+
+      {/* Spatial Hand Cursor Reticle + Dual Pinch & Smart Dwell Rings */}
       {createPortal(
         <div
           ref={cursorElRef}
           className="nova-spatial-cursor"
           style={{ display: 'none' }}
         >
-          <svg className="nova-pinch-ring" viewBox="0 0 36 36">
-            <circle className="nova-pinch-ring-bg" cx="18" cy="18" r="15" />
+          <svg className="nova-pinch-ring" viewBox="0 0 44 44">
+            {/* Outer Smart Dwell Auto-Click Ring */}
+            <circle
+              ref={dwellRingRef}
+              className="nova-dwell-ring-fill"
+              cx="22"
+              cy="22"
+              r="18.5"
+              strokeDasharray="116.24"
+              strokeDashoffset="116.24"
+            />
+            {/* Inner Pinch Closeness Ring */}
+            <circle className="nova-pinch-ring-bg" cx="22" cy="22" r="14" />
             <circle
               ref={cursorRingRef}
               className="nova-pinch-ring-fill"
-              cx="18"
-              cy="18"
-              r="15"
-              strokeDasharray="94.25"
-              strokeDashoffset="94.25"
+              cx="22"
+              cy="22"
+              r="14"
+              strokeDasharray="87.96"
+              strokeDashoffset="87.96"
             />
           </svg>
           <div className="nova-cursor-core" />

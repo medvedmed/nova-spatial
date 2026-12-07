@@ -204,15 +204,10 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
     commitNavigation(target);
   };
 
-  const openSearchSheet = (withSpatialKeys = false) => {
+  const openSearchSheet = (withSpatialKeys = true) => {
     setDraftQuery(activeTab.url === 'nova://start' ? '' : activeTab.url);
     setShowSpatialKeys(withSpatialKeys);
     setSearchOpen(true);
-    window.setTimeout(() => {
-      if (!withSpatialKeys) {
-        nativeInputRef.current?.focus();
-      }
-    }, 30);
   };
 
   const handleBack = () => {
@@ -372,7 +367,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           type="button"
           className="nova-browser-search-trigger"
           data-spatial-label="Search"
-          onClick={() => openSearchSheet(false)}
+          onClick={() => openSearchSheet(true)}
           aria-label="Search or enter URL"
         >
           <Search size={13} className="nova-url-icon" />
