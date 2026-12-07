@@ -101,12 +101,27 @@ export class MediaPipeHandTracker {
       };
     }
 
+    // Compute exact object-fit: cover mapping from raw video frame to viewport
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const sw = window.innerWidth || vw;
+    const sh = window.innerHeight || vh;
+    const videoAspect = vw / vh;
+    const screenAspect = sw / sh;
+    const scaleX = videoAspect > screenAspect ? videoAspect / screenAspect : 1;
+    const scaleY = videoAspect < screenAspect ? screenAspect / videoAspect : 1;
+
     const trackedHands: TrackedHand[] = rawHands.map((lms, idx) => {
-      const normalized: HandLandmark[] = lms.map((lm) => ({
-        x: mirrored ? 1 - lm.x : lm.x,
-        y: lm.y,
-        z: lm.z,
-      }));
+      const normalized: HandLandmark[] = lms.map((lm) => {
+        const rawX = mirrored ? 1 - lm.x : lm.x;
+        const mappedX = (rawX - 0.5) * scaleX + 0.5;
+        const mappedY = (lm.y - 0.5) * scaleY + 0.5;
+        return {
+          x: Math.max(-0.1, Math.min(1.1, mappedX)),
+          y: Math.max(-0.1, Math.min(1.1, mappedY)),
+          z: lm.z,
+        };
+      });
       const smoothed = this.smoother.smooth(idx, normalized);
       const handednessLabel =
         result.handednesses?.[idx]?.[0]?.categoryName === 'Left' ? 'Left' : 'Right';

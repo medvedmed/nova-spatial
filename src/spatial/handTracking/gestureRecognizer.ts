@@ -39,8 +39,8 @@ export class GestureRecognizer {
     const pinchRatio = pinchDist / palmSize;
 
     const wasPinching = this.prevPinchState.get(handId) ?? false;
-    const pinchEnterThreshold = 0.38;
-    const pinchExitThreshold = 0.52;
+    const pinchEnterThreshold = 0.42;
+    const pinchExitThreshold = 0.58;
 
     const isPinching = wasPinching
       ? pinchRatio < pinchExitThreshold

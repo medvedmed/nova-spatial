@@ -235,21 +235,22 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     horizonRing.position.set(0, -1.15, 0);
     webglScene.add(horizonRing);
 
-    // Create 2 reusable 3D hand skeleton groups
+    // Create 2 reusable sleek 3D hand skeleton groups
     const createHandGroup = (): HandMeshGroup => {
       const group = new THREE.Group();
       group.visible = false;
 
-      const jointGeo = new THREE.SphereGeometry(0.011, 10, 10);
+      const jointGeo = new THREE.SphereGeometry(0.0055, 8, 8);
       const joints: THREE.Mesh[] = [];
       for (let i = 0; i < 21; i++) {
         const isTip = i === 4 || i === 8;
         const mat = new THREE.MeshBasicMaterial({
           color: isTip ? 0x38bdf8 : 0xe0f2fe,
           transparent: true,
-          opacity: isTip ? 0.95 : 0.72,
+          opacity: isTip ? 0.92 : 0.28,
         });
         const mesh = new THREE.Mesh(jointGeo, mat);
+        if (isTip) mesh.scale.setScalar(1.4);
         joints.push(mesh);
         group.add(mesh);
       }
@@ -263,7 +264,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       const boneMat = new THREE.LineBasicMaterial({
         color: 0xbae6fd,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.22,
       });
       const bones = new THREE.LineSegments(boneGeo, boneMat);
       group.add(bones);
@@ -408,13 +409,13 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           setHoveredWindowId(hitWinId);
         }
 
-        // 1. Open palm -> toggle launcher (550ms hold, 1.8s cooldown)
+        // 1. Open palm -> toggle launcher (deliberate 900ms hold, 2s cooldown)
         if (primary.gesture === 'open-palm' && handFrame.hands.length === 1) {
           if (!gs.openPalmStartMs) {
             gs.openPalmStartMs = now;
           } else if (
-            now - gs.openPalmStartMs > 550 &&
-            now - gs.lastLauncherToggleMs > 1800
+            now - gs.openPalmStartMs > 900 &&
+            now - gs.lastLauncherToggleMs > 2000
           ) {
             gs.lastLauncherToggleMs = now;
             gs.openPalmStartMs = null;
@@ -431,7 +432,11 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           handFrame.twoHandPinchDistance !== null
         ) {
           const targetId =
-            gs.twoHandTargetId ?? hitWinId ?? focusedRef.current ?? null;
+            gs.twoHandTargetId ??
+            hitWinId ??
+            focusedRef.current ??
+            windowsRef.current[0]?.id ??
+            null;
           if (targetId) {
             const win = windowsRef.current.find((item) => item.id === targetId);
             if (win) {
@@ -463,7 +468,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           gs.twoHandStartScale = null;
           gs.twoHandTargetId = null;
 
-          // 3. Single-hand pinch -> click buttons OR grab & move window
+          // 3. Single-hand pinch -> click buttons OR magnetic grab & move focused window
           if (primary.isPinching) {
             if (!gs.grabbedId && !gs.lastPinchScreen) {
               // Rising edge of pinch
@@ -471,12 +476,19 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
                 interactiveEl.click();
                 navigator.vibrate?.(12);
                 gs.lastPinchScreen = { x: sx, y: sy };
-              } else if (hitWinId) {
-                gs.grabbedId = hitWinId;
-                gs.lastPinchScreen = { x: sx, y: sy };
-                setGrabbedWindowId(hitWinId);
-                callbacksRef.current.onFocusWindow(hitWinId);
-                navigator.vibrate?.(10);
+              } else {
+                const magneticTargetId =
+                  hitWinId ??
+                  focusedRef.current ??
+                  windowsRef.current[0]?.id ??
+                  null;
+                if (magneticTargetId) {
+                  gs.grabbedId = magneticTargetId;
+                  gs.lastPinchScreen = { x: sx, y: sy };
+                  setGrabbedWindowId(magneticTargetId);
+                  callbacksRef.current.onFocusWindow(magneticTargetId);
+                  navigator.vibrate?.(10);
+                }
               }
             } else if (gs.grabbedId && gs.lastPinchScreen) {
               const dx = (sx - gs.lastPinchScreen.x) / w;
@@ -488,7 +500,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
                 if (win.positioningMode === 'follow-me') {
                   callbacksRef.current.onUpdateWindow(win.id, {
                     followOffset: {
-                      x: THREE.MathUtils.clamp(win.followOffset.x + dx * 3.4, -2.2, 2.2),
+                      x: THREE.MathUtils.clamp(win.followOffset.x + dx * 3.0, -2.0, 2.0),
                       y: THREE.MathUtils.clamp(win.followOffset.y - dy * 2.4, -1.3, 1.3),
                       z: win.followOffset.z,
                     },
@@ -505,8 +517,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
                     win.position.y,
                     win.position.z
                   )
-                    .addScaledVector(moveRight, dx * 3.8)
-                    .addScaledVector(moveUp, -dy * 2.6);
+                    .addScaledVector(moveRight, dx * 3.2)
+                    .addScaledVector(moveUp, -dy * 2.5);
 
                   callbacksRef.current.onUpdateWindow(win.id, {
                     position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
