@@ -34,7 +34,6 @@ body,
   color: var(--nova-text-primary);
   font-family: var(--nova-font);
   -webkit-font-smoothing: antialiased;
-  user-select: none;
 }
 
 .nova-root {
@@ -96,7 +95,6 @@ body,
   position: fixed;
   inset: 0;
   z-index: 2;
-  touch-action: none;
 }
 
 .nova-webgl-host,

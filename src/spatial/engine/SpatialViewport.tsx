@@ -187,8 +187,14 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
     const width = window.innerWidth;
     const height = window.innerHeight;
+    const aspect = width / height;
 
-    const camera = new THREE.PerspectiveCamera(55, width / height, 0.05, 50);
+    const camera = new THREE.PerspectiveCamera(
+      aspect < 0.75 ? 68 : 55,
+      aspect,
+      0.05,
+      50
+    );
     camera.position.set(0, 0, 0);
     cameraRef.current = camera;
 
@@ -211,6 +217,10 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     cssRenderer.domElement.style.position = 'absolute';
     cssRenderer.domElement.style.inset = '0';
     cssRenderer.domElement.style.pointerEvents = 'none';
+    const camEl = cssRenderer.domElement.firstElementChild as HTMLElement | null;
+    if (camEl) {
+      camEl.style.pointerEvents = 'none';
+    }
     css3dHost.appendChild(cssRenderer.domElement);
 
     // Subtle spatial room-anchor horizon ring in WebGL
@@ -269,6 +279,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       const w = window.innerWidth;
       const h = window.innerHeight;
       camera.aspect = w / h;
+      camera.fov = camera.aspect < 0.75 ? 68 : 55;
       camera.updateProjectionMatrix();
       webglRenderer.setSize(w, h);
       cssRenderer.setSize(w, h);

@@ -192,18 +192,31 @@ export function App() {
   const handleLaunchApp = useCallback(
     (appType: SpatialAppType) => {
       const id = `win-${appType}-${Date.now().toString(36)}`;
-      const offset = ((windows.length % 4) - 1.5) * 0.28;
+      const isMobile = window.innerWidth < 640;
+      const offset = isMobile
+        ? ((windows.length % 3) - 1) * 0.08
+        : ((windows.length % 4) - 1.5) * 0.28;
       const newWindow: SpatialWindowState = {
         id,
         appType,
         title: appType === 'browser' ? 'Spatial Browser' : 'Spatial Cinema',
-        position: { x: offset, y: 0.1, z: -3.0 },
-        rotation: { x: 0, y: -offset * 0.18, z: 0 },
-        width: appType === 'browser' ? 560 : 520,
-        height: appType === 'browser' ? 380 : 350,
+        position: {
+          x: offset,
+          y: isMobile ? 0.06 + offset : 0.1,
+          z: isMobile ? -2.65 : -3.0,
+        },
+        rotation: { x: 0, y: isMobile ? 0 : -offset * 0.18, z: 0 },
+        width: isMobile ? 340 : appType === 'browser' ? 520 : 480,
+        height: isMobile
+          ? appType === 'browser'
+            ? 280
+            : 245
+          : appType === 'browser'
+            ? 360
+            : 330,
         scale: 1.0,
         positioningMode: 'room-anchored',
-        followOffset: { x: offset * 0.6, y: 0.05, z: -2.8 },
+        followOffset: { x: offset * 0.5, y: 0.05, z: -2.6 },
         zIndexOrder: windows.length + 1,
         appState:
           appType === 'browser'
