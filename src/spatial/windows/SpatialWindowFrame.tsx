@@ -1,17 +1,8 @@
 import React from 'react';
-import {
-  Anchor,
-  Compass,
-  Globe,
-  Film,
-  Sparkles,
-  X,
-  Maximize2,
-} from 'lucide-react';
-import type { SpatialAICommand, SpatialWindowState } from '../xr/types';
+import { Anchor, Compass, Globe, Film, X, Maximize2 } from 'lucide-react';
+import type { SpatialWindowState } from '../xr/types';
 import { BrowserWindow } from './BrowserWindow';
 import { VideoWindow } from './VideoWindow';
-import { NovaAIWindow } from './NovaAIWindow';
 
 interface SpatialWindowFrameProps {
   win: SpatialWindowState;
@@ -28,7 +19,6 @@ interface SpatialWindowFrameProps {
     id: string,
     appState: SpatialWindowState['appState']
   ) => void;
-  onAICommand: (cmd: SpatialAICommand) => void;
 }
 
 export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
@@ -43,16 +33,8 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
   onPointerMoveStart,
   onPointerResizeStart,
   onAppStateChange,
-  onAICommand,
 }) => {
   const isFollow = win.positioningMode === 'follow-me';
-
-  const AppIcon =
-    win.appType === 'browser'
-      ? Globe
-      : win.appType === 'ai'
-        ? Sparkles
-        : Film;
 
   return (
     <div
@@ -76,7 +58,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
       <div className="nova-window-header">
         <div className="nova-window-title-group">
           <span className="nova-window-app-icon">
-            <AppIcon size={14} />
+            {win.appType === 'browser' ? <Globe size={14} /> : <Film size={14} />}
           </span>
           <span className="nova-window-title">{win.title}</span>
         </div>
@@ -86,6 +68,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
             type="button"
             className={`nova-mode-pill ${isFollow ? 'is-follow' : 'is-anchored'}`}
             onClick={() => onToggleMode(win.id)}
+            data-spatial-label={isFollow ? 'Anchor' : 'Follow-Me'}
             title={
               isFollow
                 ? 'Follow-Me Mode (tap to switch to Room-Anchored)'
@@ -100,6 +83,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
             type="button"
             className="nova-close-orb"
             data-close-window-id={win.id}
+            data-spatial-label="Close"
             onClick={() => onClose(win.id)}
             aria-label={`Close ${win.title}`}
             title="Close window"
@@ -118,8 +102,6 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
               onAppStateChange(win.id, { ...win.appState, url })
             }
           />
-        ) : win.appType === 'ai' ? (
-          <NovaAIWindow onCommand={onAICommand} />
         ) : (
           <VideoWindow initialTitle={win.appState?.videoTitle} />
         )}
@@ -130,6 +112,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
         <div
           className={`nova-grab-bar-zone ${isHandGrabbed ? 'is-grabbed' : ''}`}
           data-grab-window-id={win.id}
+          data-spatial-label="Move"
           onPointerDown={(e) => onPointerMoveStart(win.id, e)}
           title="Grab middle bottom bar to move window"
           aria-label={`Move ${win.title}`}
@@ -140,6 +123,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
         <button
           type="button"
           className="nova-resize-handle"
+          data-spatial-label="Resize"
           onPointerDown={(e) => {
             e.stopPropagation();
             onPointerResizeStart(win.id, e);

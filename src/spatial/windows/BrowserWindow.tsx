@@ -348,6 +348,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           className="nova-glass-icon-btn"
           onClick={handleBack}
           disabled={!canGoBack}
+          data-spatial-label="Back"
           title="Back"
           aria-label="Back"
         >
@@ -359,6 +360,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
           className="nova-glass-icon-btn"
           onClick={handleForward}
           disabled={!canGoForward}
+          data-spatial-label="Forward"
           title="Forward"
           aria-label="Forward"
         >
@@ -369,8 +371,9 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
         <button
           type="button"
           className="nova-browser-search-trigger"
+          data-spatial-label="Search"
           onClick={() => openSearchSheet(false)}
-          aria-label="Open URL and Search bar"
+          aria-label="Search or enter URL"
         >
           <Search size={13} className="nova-url-icon" />
           <span
@@ -389,6 +392,7 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
             setIframeLoadError(false);
             setReloadKey((k) => k + 1);
           }}
+          data-spatial-label="Refresh"
           title="Refresh"
           aria-label="Refresh"
         >

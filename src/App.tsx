@@ -32,7 +32,6 @@ import {
   type CameraLensMode,
   type GestureType,
   type HandTrackingFrame,
-  type SpatialAICommand,
   type SpatialAppType,
   type SpatialSessionCapabilities,
   type SpatialWindowState,
@@ -98,7 +97,6 @@ export function App() {
     }, 2400);
   }, []);
 
-  // Probe future Meta Quest / Apple Vision Pro WebXR capabilities on mount
   useEffect(() => {
     void probeSpatialCapabilities().then((caps) => {
       setXrCapabilities(caps);
@@ -108,7 +106,6 @@ export function App() {
     });
   }, []);
 
-  // Show gentle hand-distance coaching if camera + hands are ready but no hand seen for 4s
   useEffect(() => {
     if (
       !spatialStarted ||
@@ -133,7 +130,6 @@ export function App() {
     handHud.count,
   ]);
 
-  // Initialize MediaPipe Hand Landmarker when spatial mode & hand tracking are active
   useEffect(() => {
     if (!spatialStarted || !handTrackingEnabled) {
       handFrameRef.current = null;
@@ -169,7 +165,6 @@ export function App() {
     };
   }, [spatialStarted, handTrackingEnabled, showToast]);
 
-  // Decoupled hand-tracking loop
   useEffect(() => {
     if (!spatialStarted || !handTrackingEnabled || trackerStatus !== 'ready') {
       return;
@@ -229,7 +224,6 @@ export function App() {
     setCameraEnabled(true);
     setHandTrackingEnabled(true);
 
-    // Request iOS DeviceOrientation permission for 3DoF rotational anchoring
     const devOrient = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
@@ -261,16 +255,7 @@ export function App() {
   };
 
   const handleLaunchApp = useCallback(
-    (appType: SpatialAppType, initialUrl?: string) => {
-      if (appType === 'ai') {
-        const existingAI = windows.find((w) => w.appType === 'ai');
-        if (existingAI) {
-          setFocusedWindowId(existingAI.id);
-          showToast('NOVA AI is already open');
-          return;
-        }
-      }
-
+    (appType: SpatialAppType) => {
       const id = `win-${appType}-${Date.now().toString(36)}`;
       const isMobile = window.innerWidth < 640;
       const offset = isMobile
@@ -283,24 +268,15 @@ export function App() {
           )
         : appType === 'browser'
           ? 500
-          : appType === 'ai'
-            ? 390
-            : 460;
+          : 460;
       const depth = isMobile
         ? WINDOW_CONSTRAINTS.defaultDepthMobile
         : WINDOW_CONSTRAINTS.defaultDepthDesktop;
 
-      const title =
-        appType === 'browser'
-          ? 'Spatial Browser'
-          : appType === 'ai'
-            ? 'NOVA AI'
-            : 'Spatial Cinema';
-
       const newWindow = sanitizeWindowState({
         id,
         appType,
-        title,
+        title: appType === 'browser' ? 'Spatial Browser' : 'Spatial Cinema',
         position: {
           x: offset,
           y: isMobile ? 0.0 : 0.04,
@@ -309,30 +285,26 @@ export function App() {
         rotation: { x: 0, y: isMobile ? 0 : -offset * 0.16, z: 0 },
         width: safeWidth,
         height: isMobile
-          ? appType === 'video'
-            ? 280
-            : 360
+          ? appType === 'browser'
+            ? 360
+            : 280
           : appType === 'browser'
             ? 360
-            : appType === 'ai'
-              ? 390
-              : 330,
+            : 330,
         scale: 1.0,
         positioningMode: 'room-anchored',
         followOffset: { x: offset * 0.4, y: 0.0, z: -depth },
         zIndexOrder: windows.length + 1,
         appState:
           appType === 'browser'
-            ? { url: initialUrl ?? 'nova://start' }
-            : appType === 'video'
-              ? { videoTitle: 'NOVA Spatial Demo Reel' }
-              : undefined,
+            ? { url: 'nova://start' }
+            : { videoTitle: 'NOVA Spatial Demo Reel' },
       });
       setWindows((prev) => [...prev, newWindow]);
       setFocusedWindowId(id);
       showToast(`Opened ${newWindow.title}`);
     },
-    [windows, showToast]
+    [windows.length, showToast]
   );
 
   const handleCloseWindow = useCallback((id: string) => {
@@ -443,80 +415,6 @@ export function App() {
     setLauncherVisible((v) => !v);
   }, []);
 
-  const handleAICommand = useCallback(
-    (cmd: SpatialAICommand) => {
-      switch (cmd.type) {
-        case 'open-url': {
-          const existingBrowser = windows.find((w) => w.appType === 'browser');
-          if (existingBrowser) {
-            handleUpdateWindow(existingBrowser.id, {
-              appState: { ...existingBrowser.appState, url: cmd.url },
-            });
-            setFocusedWindowId(existingBrowser.id);
-            showToast('Loaded in Spatial Browser');
-          } else {
-            handleLaunchApp('browser', cmd.url);
-          }
-          break;
-        }
-        case 'launch-app':
-          handleLaunchApp(cmd.appType);
-          break;
-        case 'set-mode': {
-          const targetId = focusedWindowId ?? windows[0]?.id;
-          if (targetId) {
-            handleUpdateWindow(targetId, { positioningMode: cmd.mode });
-            showToast(
-              cmd.mode === 'follow-me'
-                ? 'Switched to Follow-Me'
-                : 'Pinned to Room-Anchored'
-            );
-          }
-          break;
-        }
-        case 'scale-focused': {
-          const target =
-            windows.find((w) => w.id === focusedWindowId) ?? windows[0];
-          if (target) {
-            const nextScale = Math.max(
-              WINDOW_CONSTRAINTS.minScale,
-              Math.min(WINDOW_CONSTRAINTS.maxScale, target.scale + cmd.delta)
-            );
-            handleUpdateWindow(target.id, { scale: nextScale });
-          }
-          break;
-        }
-        case 'recenter':
-          setRecenterSignal((s) => s + 1);
-          showToast('Recentered spatial room');
-          break;
-        case 'save-layout':
-          handleSaveLayout();
-          break;
-        case 'restore-layout':
-          handleRestoreLayout();
-          break;
-        case 'cycle-lens':
-          handleCycleLens();
-          break;
-        case 'close-app':
-          setWindows((prev) => prev.filter((w) => w.appType !== cmd.appType));
-          showToast(`Closed ${cmd.appType}`);
-          break;
-      }
-    },
-    [
-      windows,
-      focusedWindowId,
-      handleUpdateWindow,
-      handleLaunchApp,
-      handleSaveLayout,
-      handleRestoreLayout,
-      handleCycleLens,
-      showToast,
-    ]
-  );
-
   const dockLensLabel =
     lensMode === 'front'
       ? 'Front'
@@ -535,7 +433,7 @@ export function App() {
         onLensResolved={handleLensResolved}
       />
 
-      {/* Layer 1 & 2: Three.js WebGL + CSS3D Spatial Windows */}
+      {/* Layer 1 & 2: Three.js WebGL + CSS3D Spatial Windows + On-Device Intent AI */}
       {spatialStarted && (
         <SpatialViewport
           windows={windows}
@@ -551,7 +449,6 @@ export function App() {
           onTrackingQualityChange={setTrackingQuality}
           onActiveGestureChange={setActiveGestureLabel}
           onNotify={showToast}
-          onAICommand={handleAICommand}
         />
       )}
 
@@ -564,7 +461,6 @@ export function App() {
 
             <span className="nova-status-sep" />
 
-            {/* Honest tracking quality indicator */}
             <span
               className={`nova-status-chip ${
                 trackingQuality === 'limited-touch'
@@ -637,7 +533,7 @@ export function App() {
         </header>
       )}
 
-      {/* Visible Gesture Indicator Pill */}
+      {/* Visible AI Intent & Gesture Indicator */}
       {spatialStarted && activeGestureLabel && (
         <div className="nova-gesture-badge" role="status" aria-live="polite">
           <Hand size={13} />
@@ -645,7 +541,6 @@ export function App() {
         </div>
       )}
 
-      {/* Subtle hand distance coaching when rear camera hasn't seen a hand yet */}
       {showHandCoach && !activeGestureLabel && (
         <div className="nova-hand-coach">
           Hold your open hand <strong>25–45 cm</strong> behind the{' '}
@@ -690,30 +585,30 @@ export function App() {
           <div className="nova-welcome-card">
             <div className="nova-welcome-badge">
               <Sparkles size={14} />
-              <span>Spatial Computing OS</span>
+              <span>Adaptive Spatial Intent Engine</span>
             </div>
             <h1>NOVA Spatial</h1>
             <p>
-              iPhone-first spatial workspace with 0.5x Ultra-Wide passthrough,
-              One-Euro filtered MediaPipe hand gestures, and 3D glass windows.
+              iPhone-first spatial workspace with adaptive magnetic hand aiming,
+              self-calibrating pinch detection, and 3D translucent glass windows.
             </p>
 
             <div className="nova-gesture-hints">
+              <div className="nova-hint-item">
+                <strong>Smart Aim &amp; Pinch</strong>
+                <span>Cursor magnetically locks onto buttons</span>
+              </div>
               <div className="nova-hint-item">
                 <strong>Bottom Bar Move</strong>
                 <span>Catch middle bottom line to move</span>
               </div>
               <div className="nova-hint-item">
-                <strong>Pinch to Click</strong>
-                <span>Tap search, tabs, links &amp; dock</span>
-              </div>
-              <div className="nova-hint-item">
-                <strong>NOVA AI Voice</strong>
-                <span>Speak to search or control windows</span>
-              </div>
-              <div className="nova-hint-item">
                 <strong>2-Hand Pinch</strong>
                 <span>Resize window smoothly</span>
+              </div>
+              <div className="nova-hint-item">
+                <strong>Open Palm</strong>
+                <span>Hold 1s to toggle dock</span>
               </div>
             </div>
 

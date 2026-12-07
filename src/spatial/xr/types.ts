@@ -4,18 +4,7 @@ export type TrackingQuality = 'webxr-6dof' | 'imu-3dof' | 'limited-touch';
 
 export type WindowPositionMode = 'room-anchored' | 'follow-me';
 
-export type SpatialAppType = 'browser' | 'video' | 'ai';
-
-export type SpatialAICommand =
-  | { type: 'open-url'; url: string }
-  | { type: 'launch-app'; appType: SpatialAppType }
-  | { type: 'set-mode'; mode: WindowPositionMode }
-  | { type: 'scale-focused'; delta: number }
-  | { type: 'recenter' }
-  | { type: 'save-layout' }
-  | { type: 'restore-layout' }
-  | { type: 'cycle-lens' }
-  | { type: 'close-app'; appType: SpatialAppType };
+export type SpatialAppType = 'browser' | 'video';
 
 export const WINDOW_CONSTRAINTS = {
   minWidth: 300,
