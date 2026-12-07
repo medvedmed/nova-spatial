@@ -72,21 +72,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   const [hoveredWindowId, setHoveredWindowId] = useState<string | null>(null);
   const [grabbedWindowId, setGrabbedWindowId] = useState<string | null>(null);
   const [resizingWindowId, setResizingWindowId] = useState<string | null>(null);
-  const [cursorState, setCursorState] = useState<{
-    visible: boolean;
-    x: number;
-    y: number;
-    isPinching: boolean;
-    gesture: string;
-    fistProgress: number;
-  }>({
-    visible: false,
-    x: 0,
-    y: 0,
-    isPinching: false,
-    gesture: 'none',
-    fistProgress: 0,
-  });
+  const cursorElRef = useRef<HTMLDivElement | null>(null);
+  const prevHoveredRef = useRef<string | null>(null);
 
   // Camera look orientation (yaw/pitch from touch drag + optional gyro)
   const lookRef = useRef({ yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0 });
@@ -207,7 +194,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       antialias: true,
       powerPreference: 'high-performance',
     });
-    webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     webglRenderer.setSize(width, height);
     webglRenderer.setClearColor(0x000000, 0);
     webglHost.appendChild(webglRenderer.domElement);
@@ -403,7 +390,10 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           (el as HTMLElement).dataset?.windowId
         ) as HTMLElement | undefined;
         const hitWinId = winEl?.dataset.windowId ?? null;
-        setHoveredWindowId(hitWinId);
+        if (prevHoveredRef.current !== hitWinId) {
+          prevHoveredRef.current = hitWinId;
+          setHoveredWindowId(hitWinId);
+        }
 
         // 1. Open palm -> toggle launcher (450ms hold, 1.5s cooldown)
         if (primary.gesture === 'open-palm' && handFrame.hands.length === 1) {
@@ -519,41 +509,24 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           }
         }
 
-        // 4. Fist hold -> close hovered window (700ms hold)
-        let fistProgress = 0;
-        if (primary.gesture === 'fist' && hitWinId && !gs.grabbedId) {
-          if (gs.fistTargetId !== hitWinId) {
-            gs.fistTargetId = hitWinId;
-            gs.fistStartMs = now;
-          } else if (gs.fistStartMs) {
-            const elapsed = now - gs.fistStartMs;
-            fistProgress = Math.min(1, elapsed / 700);
-            if (elapsed >= 700) {
-              navigator.vibrate?.(18);
-              onCloseWindow(hitWinId);
-              gs.fistStartMs = null;
-              gs.fistTargetId = null;
-              fistProgress = 0;
-            }
-          }
-        } else {
-          gs.fistStartMs = null;
-          gs.fistTargetId = null;
+        // Direct DOM cursor update (zero React re-renders)
+        const cursorEl = cursorElRef.current;
+        if (cursorEl) {
+          cursorEl.style.display = 'flex';
+          cursorEl.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
+          cursorEl.classList.toggle('is-pinching', primary.isPinching);
         }
-
-        setCursorState({
-          visible: true,
-          x: sx,
-          y: sy,
-          isPinching: primary.isPinching,
-          gesture: handFrame.primaryGesture,
-          fistProgress,
-        });
       } else {
         handGroups[0].group.visible = false;
         handGroups[1].group.visible = false;
-        setCursorState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
-        setHoveredWindowId(null);
+        const cursorEl = cursorElRef.current;
+        if (cursorEl) {
+          cursorEl.style.display = 'none';
+        }
+        if (prevHoveredRef.current !== null) {
+          prevHoveredRef.current = null;
+          setHoveredWindowId(null);
+        }
       }
 
       webglRenderer.render(webglScene, camera);
@@ -773,29 +746,13 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       })}
 
       {/* Spatial Hand Cursor Reticle */}
-      {cursorState.visible && (
-        <div
-          className={`nova-spatial-cursor ${
-            cursorState.isPinching ? 'is-pinching' : ''
-          }`}
-          style={{
-            transform: `translate3d(${cursorState.x}px, ${cursorState.y}px, 0)`,
-          }}
-        >
-          <div className="nova-cursor-core" />
-          {cursorState.fistProgress > 0 && (
-            <svg className="nova-cursor-progress" viewBox="0 0 36 36">
-              <circle
-                cx="18"
-                cy="18"
-                r="15"
-                strokeDasharray="94.2"
-                strokeDashoffset={94.2 * (1 - cursorState.fistProgress)}
-              />
-            </svg>
-          )}
-        </div>
-      )}
+      <div
+        ref={cursorElRef}
+        className="nova-spatial-cursor"
+        style={{ display: 'none' }}
+      >
+        <div className="nova-cursor-core" />
+      </div>
     </div>
   );
 };

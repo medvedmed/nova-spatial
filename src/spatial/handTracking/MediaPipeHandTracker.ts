@@ -19,7 +19,7 @@ export class MediaPipeHandTracker {
   private recognizer = new GestureRecognizer();
   private lastVideoTime = -1;
   private lastProcessMs = 0;
-  private readonly minIntervalMs = 28; // ~35Hz cap to keep Three.js at 60fps on iPhone
+  private readonly minIntervalMs = 50; // ~20Hz cap for rock-solid iPhone Safari stability
   public status: HandTrackerStatus = 'idle';
   public errorMessage: string | null = null;
 
