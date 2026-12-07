@@ -1,0 +1,19 @@
+{
+  "name": "NOVA Spatial",
+  "short_name": "NOVA Spatial",
+  "description": "iPhone-first spatial computing workspace with live camera passthrough, MediaPipe hand tracking, and 3D glass windows.",
+  "start_url": "/nova-spatial/",
+  "scope": "/nova-spatial/",
+  "display": "standalone",
+  "background_color": "#06090f",
+  "theme_color": "#06090f",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/nova-spatial/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

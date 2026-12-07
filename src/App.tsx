@@ -6,6 +6,8 @@ import {
   Layers,
   ChevronUp,
   ChevronDown,
+  Compass,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   CameraPassthrough,
@@ -23,31 +25,38 @@ import {
   hasSavedWorkspaceLayout,
   loadWorkspaceLayout,
   saveWorkspaceLayout,
+  sanitizeWindowState,
 } from './spatial/storage/layoutStorage';
 import { probeSpatialCapabilities } from './spatial/xr/WebXRSessionProvider';
-import type {
-  GestureType,
-  HandTrackingFrame,
-  SpatialAppType,
-  SpatialSessionCapabilities,
-  SpatialWindowState,
+import {
+  WINDOW_CONSTRAINTS,
+  type GestureType,
+  type HandTrackingFrame,
+  type SpatialAppType,
+  type SpatialSessionCapabilities,
+  type SpatialWindowState,
+  type TrackingQuality,
 } from './spatial/xr/types';
 
 export function App() {
   const [spatialStarted, setSpatialStarted] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<CameraFacingMode>('environment');
-  const [cameraStatus, setCameraStatus] = useState<CameraStatus>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const [handTrackingEnabled, setHandTrackingEnabled] = useState(true);
+  const [showHandDebug, setShowHandDebug] = useState(true);
   const [trackerStatus, setTrackerStatus] = useState<HandTrackerStatus>('idle');
   const [handHud, setHandHud] = useState<{
     count: number;
     gesture: GestureType;
-  }>({ count: 0, gesture: 'none' });
+    confidence: number;
+  }>({ count: 0, gesture: 'none', confidence: 0 });
+  const [activeGestureLabel, setActiveGestureLabel] = useState<string | null>(null);
 
   const [gyroEnabled, setGyroEnabled] = useState(false);
+  const [trackingQuality, setTrackingQuality] =
+    useState<TrackingQuality>('limited-touch');
   const [launcherVisible, setLauncherVisible] = useState(true);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -80,14 +89,19 @@ export function App() {
 
   // Probe future Meta Quest / Apple Vision Pro WebXR capabilities on mount
   useEffect(() => {
-    void probeSpatialCapabilities().then(setXrCapabilities);
+    void probeSpatialCapabilities().then((caps) => {
+      setXrCapabilities(caps);
+      if (caps.supportsWebXRImmersiveAR) {
+        setTrackingQuality('webxr-6dof');
+      }
+    });
   }, []);
 
   // Initialize MediaPipe Hand Landmarker when spatial mode & hand tracking are active
   useEffect(() => {
     if (!spatialStarted || !handTrackingEnabled) {
       handFrameRef.current = null;
-      setHandHud({ count: 0, gesture: 'none' });
+      setHandHud({ count: 0, gesture: 'none', confidence: 0 });
       return;
     }
 
@@ -119,7 +133,7 @@ export function App() {
     };
   }, [spatialStarted, handTrackingEnabled, showToast]);
 
-  // Decoupled hand-tracking loop (runs independently from Three.js render loop)
+  // Decoupled hand-tracking loop
   useEffect(() => {
     if (!spatialStarted || !handTrackingEnabled || trackerStatus !== 'ready') {
       return;
@@ -139,10 +153,13 @@ export function App() {
         handFrameRef.current = frame;
         const count = frame.hands.length;
         const gesture = frame.primaryGesture;
+        const conf = Math.round((frame.hands[0]?.confidence ?? 0) * 100);
         setHandHud((prev) =>
-          prev.count === count && prev.gesture === gesture
+          prev.count === count &&
+          prev.gesture === gesture &&
+          Math.abs(prev.confidence - conf) < 5
             ? prev
-            : { count, gesture }
+            : { count, gesture, confidence: conf }
         );
       }
     };
@@ -156,8 +173,7 @@ export function App() {
   }, []);
 
   const handleCameraStatusChange = useCallback(
-    (status: CameraStatus, error?: string) => {
-      setCameraStatus(status);
+    (_status: CameraStatus, error?: string) => {
       setCameraError(error ?? null);
     },
     []
@@ -168,17 +184,26 @@ export function App() {
     setCameraEnabled(true);
     setHandTrackingEnabled(true);
 
-    // Request iOS DeviceOrientation permission if available
+    // Request iOS DeviceOrientation permission for 3DoF rotational anchoring
     const devOrient = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
     if (typeof devOrient?.requestPermission === 'function') {
       try {
         const res = await devOrient.requestPermission();
-        if (res === 'granted') setGyroEnabled(true);
+        if (res === 'granted') {
+          setGyroEnabled(true);
+        } else {
+          setGyroEnabled(false);
+          setTrackingQuality('limited-touch');
+          showToast('Gyroscope denied — room anchoring limited to touch');
+        }
       } catch {
-        // User can toggle Gyro later from dock
+        setGyroEnabled(false);
+        setTrackingQuality('limited-touch');
       }
+    } else if ('DeviceOrientationEvent' in window) {
+      setGyroEnabled(true);
     }
   };
 
@@ -186,7 +211,8 @@ export function App() {
     setSpatialStarted(true);
     setCameraEnabled(false);
     setHandTrackingEnabled(false);
-    showToast('Entered Spatial Touch Mode');
+    setTrackingQuality('limited-touch');
+    showToast('Entered Touch-Only Mode (Limited Anchoring)');
   };
 
   const handleLaunchApp = useCallback(
@@ -194,35 +220,38 @@ export function App() {
       const id = `win-${appType}-${Date.now().toString(36)}`;
       const isMobile = window.innerWidth < 640;
       const offset = isMobile
-        ? ((windows.length % 3) - 1) * 0.08
-        : ((windows.length % 4) - 1.5) * 0.28;
-      const newWindow: SpatialWindowState = {
+        ? ((windows.length % 3) - 1) * 0.06
+        : ((windows.length % 4) - 1.5) * 0.25;
+      const safeWidth = isMobile
+        ? Math.max(WINDOW_CONSTRAINTS.minWidth, Math.min(352, window.innerWidth - 44))
+        : appType === 'browser'
+          ? 500
+          : 460;
+      const depth = isMobile
+        ? WINDOW_CONSTRAINTS.defaultDepthMobile
+        : WINDOW_CONSTRAINTS.defaultDepthDesktop;
+
+      const newWindow = sanitizeWindowState({
         id,
         appType,
         title: appType === 'browser' ? 'Spatial Browser' : 'Spatial Cinema',
         position: {
           x: offset,
-          y: isMobile ? 0.06 + offset : 0.1,
-          z: isMobile ? -2.65 : -3.0,
+          y: isMobile ? 0.0 : 0.04,
+          z: -depth,
         },
-        rotation: { x: 0, y: isMobile ? 0 : -offset * 0.18, z: 0 },
-        width: isMobile ? 340 : appType === 'browser' ? 520 : 480,
-        height: isMobile
-          ? appType === 'browser'
-            ? 280
-            : 245
-          : appType === 'browser'
-            ? 360
-            : 330,
+        rotation: { x: 0, y: isMobile ? 0 : -offset * 0.16, z: 0 },
+        width: safeWidth,
+        height: isMobile ? (appType === 'browser' ? 360 : 280) : appType === 'browser' ? 360 : 330,
         scale: 1.0,
         positioningMode: 'room-anchored',
-        followOffset: { x: offset * 0.5, y: 0.05, z: -2.6 },
+        followOffset: { x: offset * 0.4, y: 0.0, z: -depth },
         zIndexOrder: windows.length + 1,
         appState:
           appType === 'browser'
-            ? { url: 'nova://portal' }
+            ? { url: 'nova://start' }
             : { videoTitle: 'NOVA Spatial Demo Reel' },
-      };
+      });
       setWindows((prev) => [...prev, newWindow]);
       setFocusedWindowId(id);
       showToast(`Opened ${newWindow.title}`);
@@ -234,25 +263,6 @@ export function App() {
     setWindows((prev) => prev.filter((w) => w.id !== id));
     setFocusedWindowId((prev) => (prev === id ? null : prev));
   }, []);
-
-  const handleToggleWindowMode = useCallback(
-    (id: string) => {
-      setWindows((prev) =>
-        prev.map((w) => {
-          if (w.id !== id) return w;
-          const nextMode =
-            w.positioningMode === 'room-anchored' ? 'follow-me' : 'room-anchored';
-          showToast(
-            `${w.title}: ${
-              nextMode === 'follow-me' ? 'Follow-Me' : 'Room-Anchored'
-            }`
-          );
-          return { ...w, positioningMode: nextMode };
-        })
-      );
-    },
-    [showToast]
-  );
 
   const handleUpdateWindow = useCallback(
     (id: string, patch: Partial<SpatialWindowState>) => {
@@ -291,7 +301,8 @@ export function App() {
   const handleToggleGyro = useCallback(async () => {
     if (gyroEnabled) {
       setGyroEnabled(false);
-      showToast('Gyroscope disabled');
+      setTrackingQuality('limited-touch');
+      showToast('Gyroscope off — limited anchoring');
       return;
     }
     const devOrient = DeviceOrientationEvent as unknown as {
@@ -302,16 +313,18 @@ export function App() {
         const res = await devOrient.requestPermission();
         if (res === 'granted') {
           setGyroEnabled(true);
-          showToast('Gyroscope room-anchoring enabled');
+          showToast('3DoF Gyroscope anchoring enabled');
         } else {
+          setTrackingQuality('limited-touch');
           showToast('Gyroscope permission denied');
         }
       } catch {
+        setTrackingQuality('limited-touch');
         showToast('Gyroscope unavailable');
       }
     } else {
       setGyroEnabled(true);
-      showToast('Gyroscope room-anchoring enabled');
+      showToast('3DoF Gyroscope anchoring enabled');
     }
   }, [gyroEnabled, showToast]);
 
@@ -325,6 +338,14 @@ export function App() {
       return next;
     });
   }, [cameraEnabled, showToast]);
+
+  const handleToggleHandDebug = useCallback(() => {
+    setShowHandDebug((prev) => {
+      const next = !prev;
+      showToast(next ? 'Hand landmark debug ON' : 'Hand landmark debug OFF');
+      return next;
+    });
+  }, [showToast]);
 
   const handleToggleLauncher = useCallback(() => {
     setLauncherVisible((v) => !v);
@@ -347,12 +368,15 @@ export function App() {
           focusedWindowId={focusedWindowId}
           handFrameRef={handFrameRef}
           gyroEnabled={gyroEnabled}
+          showHandDebug={showHandDebug}
           recenterSignal={recenterSignal}
           onFocusWindow={setFocusedWindowId}
           onCloseWindow={handleCloseWindow}
-          onToggleWindowMode={handleToggleWindowMode}
           onUpdateWindow={handleUpdateWindow}
           onToggleLauncher={handleToggleLauncher}
+          onTrackingQualityChange={setTrackingQuality}
+          onActiveGestureChange={setActiveGestureLabel}
+          onNotify={showToast}
         />
       )}
 
@@ -361,46 +385,67 @@ export function App() {
         <header className="nova-status-bar">
           <div className="nova-status-pill">
             <span className="nova-brand-dot" />
-            <span className="nova-brand-name">NOVA Spatial</span>
+            <span className="nova-brand-name">NOVA</span>
 
             <span className="nova-status-sep" />
 
-            <span className="nova-status-chip">
-              <Camera size={12} />
+            {/* Honest tracking quality indicator */}
+            <span
+              className={`nova-status-chip ${
+                trackingQuality === 'limited-touch'
+                  ? 'is-limited'
+                  : 'is-tracking'
+              }`}
+              title={
+                trackingQuality === 'webxr-6dof'
+                  ? 'Full 6DoF WebXR Spatial Tracking'
+                  : trackingQuality === 'imu-3dof'
+                    ? '3DoF Gyroscope Rotation Anchoring (translation not tracked on iOS Safari)'
+                    : 'Anchoring Limited: Gyroscope inactive (drag background to look)'
+              }
+            >
+              {trackingQuality === 'limited-touch' ? (
+                <AlertTriangle size={12} />
+              ) : (
+                <Compass size={12} />
+              )}
               <span>
-                {cameraStatus === 'active'
-                  ? cameraFacing === 'environment'
-                    ? 'Rear Cam'
-                    : 'Front Cam'
-                  : cameraStatus === 'requesting'
-                    ? 'Starting...'
-                    : 'Touch Mode'}
+                {trackingQuality === 'webxr-6dof'
+                  ? '6DoF XR'
+                  : trackingQuality === 'imu-3dof'
+                    ? '3DoF Gyro'
+                    : 'Limited'}
               </span>
             </span>
 
             {handTrackingEnabled && (
-              <span
-                className={`nova-status-chip ${
-                  handHud.count > 0 ? 'is-tracking' : ''
-                }`}
-              >
-                <Hand size={12} />
-                <span>
-                  {trackerStatus === 'loading'
-                    ? 'Loading Hands...'
-                    : trackerStatus === 'error'
-                      ? 'Hands Off'
-                      : handHud.count > 0
-                        ? `${handHud.count}H · ${handHud.gesture}`
-                        : 'Show Hand'}
+              <>
+                <span className="nova-status-sep" />
+                <span
+                  className={`nova-status-chip ${
+                    handHud.count > 0 ? 'is-tracking' : ''
+                  }`}
+                >
+                  <Hand size={12} />
+                  <span>
+                    {trackerStatus === 'loading'
+                      ? 'Loading...'
+                      : trackerStatus === 'error'
+                        ? 'No Hands'
+                        : handHud.count > 0
+                          ? showHandDebug
+                            ? `${handHud.count}H ${handHud.confidence}%`
+                            : `${handHud.count}H`
+                          : 'No Hand'}
+                  </span>
                 </span>
-              </span>
+              </>
             )}
 
             {xrCapabilities?.supportsWebXRImmersiveAR && (
               <span className="nova-status-chip is-xr">
                 <Layers size={12} />
-                <span>WebXR Ready</span>
+                <span>XR</span>
               </span>
             )}
           </div>
@@ -408,17 +453,26 @@ export function App() {
           <button
             type="button"
             className="nova-launcher-toggle-btn"
-            onClick={() => setLauncherVisible((v) => !v)}
+            onClick={handleToggleLauncher}
             title={launcherVisible ? 'Hide Launcher' : 'Show Launcher'}
+            aria-label={launcherVisible ? 'Hide Launcher' : 'Show Launcher'}
           >
-            {launcherVisible ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+            {launcherVisible ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
           </button>
         </header>
       )}
 
+      {/* Visible Gesture Indicator Pill */}
+      {spatialStarted && activeGestureLabel && (
+        <div className="nova-gesture-badge" role="status" aria-live="polite">
+          <Hand size={13} />
+          <span>{activeGestureLabel}</span>
+        </div>
+      )}
+
       {cameraError && spatialStarted && (
         <div className="nova-camera-notice">
-          Camera unavailable ({cameraError}). Drag background to look around, or tap windows directly.
+          Camera unavailable ({cameraError}). Touch controls remain active.
         </div>
       )}
 
@@ -429,6 +483,7 @@ export function App() {
         <SpatialLauncher
           visible={launcherVisible}
           handTrackingEnabled={handTrackingEnabled}
+          showHandDebug={showHandDebug}
           gyroEnabled={gyroEnabled}
           hasSavedLayout={savedLayoutExists}
           cameraFacing={cameraFacing}
@@ -441,6 +496,7 @@ export function App() {
             showToast('Recentered spatial room');
           }}
           onToggleHandTracking={handleToggleHandTracking}
+          onToggleHandDebug={handleToggleHandDebug}
           onToggleGyro={() => void handleToggleGyro()}
         />
       )}
@@ -456,25 +512,25 @@ export function App() {
             <h1>NOVA Spatial</h1>
             <p>
               iPhone-first spatial workspace with live rear-camera passthrough,
-              real-time MediaPipe hand gestures, and 3D translucent glass windows.
+              MediaPipe hand tracking, and 3D translucent glass windows.
             </p>
 
             <div className="nova-gesture-hints">
               <div className="nova-hint-item">
-                <strong>Pinch</strong>
-                <span>Grab &amp; move windows</span>
+                <strong>Pinch &amp; Drag</strong>
+                <span>Move window in 3D</span>
               </div>
               <div className="nova-hint-item">
                 <strong>2-Hand Pinch</strong>
                 <span>Resize window</span>
               </div>
               <div className="nova-hint-item">
-                <strong>Open Palm</strong>
-                <span>Toggle launcher</span>
-              </div>
-              <div className="nova-hint-item">
                 <strong>Pinch Tap</strong>
                 <span>Click buttons &amp; links</span>
+              </div>
+              <div className="nova-hint-item">
+                <strong>Open Palm</strong>
+                <span>Hold 1s to toggle dock</span>
               </div>
             </div>
 

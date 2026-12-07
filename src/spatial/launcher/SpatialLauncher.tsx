@@ -8,12 +8,14 @@ import {
   Crosshair,
   Hand,
   Compass,
+  Bug,
 } from 'lucide-react';
 import type { SpatialAppType } from '../xr/types';
 
 interface SpatialLauncherProps {
   visible: boolean;
   handTrackingEnabled: boolean;
+  showHandDebug: boolean;
   gyroEnabled: boolean;
   hasSavedLayout: boolean;
   cameraFacing: 'environment' | 'user';
@@ -23,12 +25,14 @@ interface SpatialLauncherProps {
   onFlipCamera: () => void;
   onRecenter: () => void;
   onToggleHandTracking: () => void;
+  onToggleHandDebug: () => void;
   onToggleGyro: () => void;
 }
 
 export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
   visible,
   handTrackingEnabled,
+  showHandDebug,
   gyroEnabled,
   hasSavedLayout,
   cameraFacing,
@@ -38,6 +42,7 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
   onFlipCamera,
   onRecenter,
   onToggleHandTracking,
+  onToggleHandDebug,
   onToggleGyro,
 }) => {
   return (
@@ -117,9 +122,21 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
 
         <button
           type="button"
+          className={`nova-dock-item ${showHandDebug ? 'is-active' : ''}`}
+          onClick={onToggleHandDebug}
+          title="Show/Hide Hand Landmarks Debug Overlay"
+        >
+          <span className="nova-dock-icon">
+            <Bug size={17} />
+          </span>
+          <span className="nova-dock-label">Debug</span>
+        </button>
+
+        <button
+          type="button"
           className={`nova-dock-item ${gyroEnabled ? 'is-active' : ''}`}
           onClick={onToggleGyro}
-          title="Toggle iPhone Gyroscope Room Anchoring"
+          title="Toggle iPhone 3DoF Gyroscope Room Anchoring"
         >
           <span className="nova-dock-icon">
             <Compass size={17} />

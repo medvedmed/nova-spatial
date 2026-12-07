@@ -1,8 +1,23 @@
 export type XRPlatformTarget = 'iphone-passthrough' | 'webxr-quest' | 'webxr-visionos';
 
+export type TrackingQuality = 'webxr-6dof' | 'imu-3dof' | 'limited-touch';
+
 export type WindowPositionMode = 'room-anchored' | 'follow-me';
 
 export type SpatialAppType = 'browser' | 'video';
+
+export const WINDOW_CONSTRAINTS = {
+  minWidth: 300,
+  maxWidth: 720,
+  minHeight: 240,
+  maxHeight: 560,
+  minScale: 0.72,
+  maxScale: 1.4,
+  minDepth: 1.8,
+  maxDepth: 4.5,
+  defaultDepthMobile: 2.55,
+  defaultDepthDesktop: 3.1,
+} as const;
 
 export type GestureType =
   | 'none'
