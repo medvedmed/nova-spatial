@@ -11,6 +11,7 @@ import {
   Glasses,
   X,
   RotateCw,
+  Gamepad2,
 } from 'lucide-react';
 import {
   CameraPassthrough,
@@ -69,6 +70,7 @@ export function App() {
 
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [stereoMode, setStereoMode] = useState(false);
+  const [remoteConnected, setRemoteConnected] = useState(false);
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
   );
@@ -494,6 +496,12 @@ export function App() {
           onCloseWindow={handleCloseWindow}
           onUpdateWindow={handleUpdateWindow}
           onToggleLauncher={handleToggleLauncher}
+          onToggleStereo={handleToggleStereo}
+          onRecenter={() => {
+            setRecenterSignal((s) => s + 1);
+            showToast('Recentered spatial room');
+          }}
+          onRemoteStatusChange={(connected) => setRemoteConnected(connected)}
           onTrackingQualityChange={setTrackingQuality}
           onActiveGestureChange={setActiveGestureLabel}
           onNotify={showToast}
@@ -536,6 +544,19 @@ export function App() {
                     : 'Limited'}
               </span>
             </span>
+
+            {remoteConnected && (
+              <>
+                <span className="nova-status-sep" />
+                <span
+                  className="nova-status-chip is-tracking"
+                  title="VR Bluetooth Remote Connected"
+                >
+                  <Gamepad2 size={12} />
+                  <span>Remote</span>
+                </span>
+              </>
+            )}
 
             {handTrackingEnabled && (
               <>

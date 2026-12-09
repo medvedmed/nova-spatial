@@ -16,6 +16,7 @@ import {
   type SpatialTargetCandidate,
 } from '../ai/SpatialIntentEngine';
 import { HandOcclusionRenderer } from '../handTracking/HandOcclusionRenderer';
+import { VRRemoteController } from '../input/VRRemoteController';
 import { SpatialWindowFrame } from '../windows/SpatialWindowFrame';
 
 const CSS3D_BASE_SCALE = 0.003;
@@ -118,6 +119,9 @@ interface SpatialViewportProps {
   onCloseWindow: (id: string) => void;
   onUpdateWindow: (id: string, patch: Partial<SpatialWindowState>) => void;
   onToggleLauncher: () => void;
+  onToggleStereo?: () => void;
+  onRecenter?: () => void;
+  onRemoteStatusChange?: (connected: boolean, name: string | null) => void;
   onTrackingQualityChange: (quality: TrackingQuality) => void;
   onActiveGestureChange: (label: string | null) => void;
   onNotify: (msg: string) => void;
@@ -137,6 +141,9 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   onCloseWindow,
   onUpdateWindow,
   onToggleLauncher,
+  onToggleStereo,
+  onRecenter,
+  onRemoteStatusChange,
   onTrackingQualityChange,
   onActiveGestureChange,
   onNotify,
@@ -215,6 +222,9 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     onCloseWindow,
     onUpdateWindow,
     onToggleLauncher,
+    onToggleStereo,
+    onRecenter,
+    onRemoteStatusChange,
     onTrackingQualityChange,
     onActiveGestureChange,
     onNotify,
@@ -224,6 +234,9 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     onCloseWindow,
     onUpdateWindow,
     onToggleLauncher,
+    onToggleStereo,
+    onRecenter,
+    onRemoteStatusChange,
     onTrackingQualityChange,
     onActiveGestureChange,
     onNotify,
@@ -783,6 +796,14 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       return results;
     };
 
+    const remoteCtrl = new VRRemoteController((name) => {
+      callbacksRef.current.onNotify(`VR Remote connected: ${name}`);
+    });
+    remoteCtrl.attach();
+    let lastFrameMs = performance.now();
+    let prevRemoteConnected = false;
+    let lastHandPointer: { x: number; y: number } | null = null;
+
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
@@ -880,15 +901,67 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         }
       }
 
-      // 3. Top-Layer Real-Hand Occlusion + On-Device Spatial Intent AI Engine
+      // 3. VR Bluetooth Remote + Real-Hand Occlusion + On-Device Spatial Intent AI Engine
       const handFrame = handFrameRef.current;
       const debugMode = showHandDebugRef.current;
       const now = performance.now();
+      const dtSec = Math.min(0.05, Math.max(0.004, (now - lastFrameMs) / 1000));
+      lastFrameMs = now;
       const hands = handFrame?.hands ?? [];
       const aux = auxGestureRef.current;
       const handCanvas = handCanvasRef.current;
 
+      const remote = remoteCtrl.update(dtSec, w, h, isStereo);
+      if (remote.connected !== prevRemoteConnected) {
+        prevRemoteConnected = remote.connected;
+        callbacksRef.current.onRemoteStatusChange?.(
+          remote.connected,
+          remote.deviceName
+        );
+      }
+
+      // Global VR Remote button shortcuts (work anytime, even while hand tracking)
+      if (remote.recenterJustPressed) {
+        callbacksRef.current.onRecenter?.();
+      }
+      if (remote.toggleStereoJustPressed) {
+        callbacksRef.current.onToggleStereo?.();
+      }
+      if (remote.backJustPressed) {
+        const closeSheetBtn = document.querySelector<HTMLButtonElement>(
+          '.nova-search-sheet [aria-label="Close Search"]'
+        );
+        if (closeSheetBtn) {
+          closeSheetBtn.click();
+        } else {
+          const focusId = focusedRef.current ?? windowsRef.current[0]?.id;
+          const winEntry = focusId ? windowObjectsRef.current.get(focusId) : null;
+          const backBtn = winEntry?.el.querySelector<HTMLButtonElement>(
+            'button[title="Back"]:not(:disabled)'
+          );
+          if (backBtn) backBtn.click();
+        }
+      }
+
+      // Seamless handover: joystick/button activates VR Remote; moving hand resumes Hand Tracking
+      let useRemote = remote.active;
       if (hands.length > 0) {
+        const hp = hands[0].pointer;
+        if (remote.hadInputThisFrame || (remote.active && remote.isPrimaryDown)) {
+          useRemote = true;
+        } else if (
+          lastHandPointer &&
+          Math.hypot(hp.x - lastHandPointer.x, hp.y - lastHandPointer.y) > 0.024
+        ) {
+          remoteCtrl.setInactive();
+          useRemote = false;
+        }
+        lastHandPointer = { x: hp.x, y: hp.y };
+      } else {
+        lastHandPointer = null;
+      }
+
+      if (!useRemote && hands.length > 0) {
         const primary = hands[0];
         let tether = {
           fromX: primary.pointer.x * w,
@@ -1154,6 +1227,219 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             isStereo
           );
         }
+      } else if (useRemote) {
+        // VR SHINECON / Bluetooth Remote Joystick & Trigger Mode (Synced Left + Right Eyes)
+        const targets = collectSpatialTargets(
+          w,
+          h,
+          isStereo ? leftEyeCamera : camera
+        );
+        const rawX = remote.x * w;
+        const rawY = remote.y * h;
+
+        let bestTarget: SpatialTargetCandidate | null = null;
+        if (!aux.activeGrabId) {
+          let bestDirect: SpatialTargetCandidate | null = null;
+          let bestDirectDist = Infinity;
+          let bestHalo: SpatialTargetCandidate | null = null;
+          let bestHaloScore = Infinity;
+
+          for (const c of targets) {
+            const dxBox = Math.max(c.minX - rawX, 0, rawX - c.maxX);
+            const dyBox = Math.max(c.minY - rawY, 0, rawY - c.maxY);
+            const edgeDist = Math.hypot(dxBox, dyBox);
+            const centerDist = Math.hypot(
+              rawX - c.screenCenterX,
+              rawY - c.screenCenterY
+            );
+
+            if (edgeDist === 0) {
+              if (centerDist < bestDirectDist) {
+                bestDirectDist = centerDist;
+                bestDirect = c;
+              }
+              continue;
+            }
+            const magnetRadius = c.kind === 'grab-bar' ? 28 : 18;
+            if (edgeDist > magnetRadius) continue;
+            const score = edgeDist * 2.2 + centerDist * 0.15;
+            if (score < bestHaloScore) {
+              bestHaloScore = score;
+              bestHalo = c;
+            }
+          }
+          bestTarget = bestDirect ?? bestHalo;
+        }
+
+        const cursorX = bestTarget
+          ? rawX + (bestTarget.screenCenterX - rawX) * 0.4
+          : rawX;
+        const cursorY = bestTarget
+          ? rawY + (bestTarget.screenCenterY - rawY) * 0.4
+          : rawY;
+
+        // Highlight targeted control
+        const targetEl = aux.activeGrabId ? null : (bestTarget?.el ?? null);
+        if (prevHoveredElRef.current !== targetEl) {
+          clearHoveredElement();
+          if (targetEl) {
+            targetEl.setAttribute('data-hand-hover', 'true');
+            prevHoveredElRef.current = targetEl;
+          }
+        }
+        const hoveredWin = bestTarget?.windowId ?? null;
+        if (prevHoveredWinRef.current !== hoveredWin) {
+          prevHoveredWinRef.current = hoveredWin;
+          setHoveredWindowId(hoveredWin);
+        }
+
+        // Primary trigger press -> Click interactive button OR grab middle-bottom Move bar
+        if (remote.primaryJustPressed && bestTarget) {
+          if (bestTarget.kind === 'grab-bar' && bestTarget.windowId) {
+            aux.activeGrabId = bestTarget.windowId;
+            aux.lastDragScreen = { x: cursorX, y: cursorY };
+            setGrabbedWindowId(bestTarget.windowId);
+            callbacksRef.current.onFocusWindow(bestTarget.windowId);
+            navigator.vibrate?.(12);
+          } else if (bestTarget.el) {
+            if (bestTarget.el.tagName === 'INPUT') {
+              bestTarget.el.focus();
+            } else {
+              bestTarget.el.click();
+            }
+            navigator.vibrate?.(12);
+          }
+        }
+
+        // Hold primary trigger + steer joystick to move 3D window
+        if (remote.isPrimaryDown && aux.activeGrabId && aux.lastDragScreen) {
+          const dx = THREE.MathUtils.clamp(
+            (cursorX - aux.lastDragScreen.x) / w,
+            -0.09,
+            0.09
+          );
+          const dy = THREE.MathUtils.clamp(
+            (cursorY - aux.lastDragScreen.y) / h,
+            -0.09,
+            0.09
+          );
+          aux.lastDragScreen = { x: cursorX, y: cursorY };
+
+          const win = windowsRef.current.find(
+            (item) => item.id === aux.activeGrabId
+          );
+          if (win) {
+            const depth =
+              win.positioningMode === 'follow-me'
+                ? Math.abs(win.followOffset.z)
+                : Math.max(
+                    WINDOW_CONSTRAINTS.minDepth,
+                    new THREE.Vector3(
+                      win.position.x,
+                      win.position.y,
+                      win.position.z
+                    ).distanceTo(camera.position)
+                  );
+            const visibleH =
+              2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+            const visibleW = visibleH * camera.aspect;
+
+            if (win.positioningMode === 'follow-me') {
+              const nextOffset = clampFollowOffset(
+                {
+                  x: win.followOffset.x + dx * visibleW,
+                  y: win.followOffset.y - dy * visibleH,
+                  z: win.followOffset.z,
+                },
+                win
+              );
+              callbacksRef.current.onUpdateWindow(win.id, {
+                followOffset: nextOffset,
+              });
+            } else {
+              const moveRight = new THREE.Vector3();
+              const moveUp = new THREE.Vector3();
+              camera.getWorldDirection(forwardVec);
+              moveRight.crossVectors(forwardVec, camera.up).normalize();
+              moveUp.crossVectors(moveRight, forwardVec).normalize();
+
+              const nextPos = new THREE.Vector3(
+                win.position.x,
+                win.position.y,
+                win.position.z
+              )
+                .addScaledVector(moveRight, dx * visibleW)
+                .addScaledVector(moveUp, -dy * visibleH);
+
+              nextPos.x = THREE.MathUtils.clamp(nextPos.x, -4, 4);
+              nextPos.y = THREE.MathUtils.clamp(nextPos.y, -1.8, 1.8);
+              nextPos.z = THREE.MathUtils.clamp(nextPos.z, -4.5, -1.5);
+
+              callbacksRef.current.onUpdateWindow(win.id, {
+                position: { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+              });
+            }
+          }
+        } else if (!remote.isPrimaryDown && aux.activeGrabId) {
+          aux.activeGrabId = null;
+          aux.lastDragScreen = null;
+          setGrabbedWindowId(null);
+        }
+
+        // Update Left + Right Eye Spatial Cursors
+        const pinchOffset = remote.isPrimaryDown ? '0' : '87.96';
+        const isInteractive = Boolean(bestTarget);
+        const cursorEl = cursorElRef.current;
+        if (cursorEl) {
+          cursorEl.style.display = 'flex';
+          cursorEl.style.transform = `translate3d(${cursorX}px, ${cursorY}px, 0)`;
+          cursorEl.classList.toggle('is-pinching', remote.isPrimaryDown);
+          cursorEl.classList.toggle('is-interactive', isInteractive);
+        }
+        if (cursorRingRef.current) {
+          cursorRingRef.current.style.strokeDashoffset = pinchOffset;
+        }
+        if (dwellRingRef.current) {
+          dwellRingRef.current.style.strokeDashoffset = '116.24';
+        }
+
+        const rightCursorEl = rightCursorElRef.current;
+        if (rightCursorEl) {
+          if (isStereo) {
+            rightCursorEl.style.display = 'flex';
+            rightCursorEl.style.transform = `translate3d(${w + cursorX}px, ${cursorY}px, 0)`;
+            rightCursorEl.classList.toggle('is-pinching', remote.isPrimaryDown);
+            rightCursorEl.classList.toggle('is-interactive', isInteractive);
+            if (rightCursorRingRef.current) {
+              rightCursorRingRef.current.style.strokeDashoffset = pinchOffset;
+            }
+            if (rightDwellRingRef.current) {
+              rightDwellRingRef.current.style.strokeDashoffset = '116.24';
+            }
+          } else {
+            rightCursorEl.style.display = 'none';
+          }
+        }
+
+        if (handCanvas) {
+          handOcclusionRef.current.render(
+            handCanvas,
+            hands.length > 0 ? videoElRef.current : null,
+            hands,
+            isMirroredRef.current,
+            debugMode,
+            undefined,
+            isStereo
+          );
+        }
+
+        reportGesture(
+          aux.activeGrabId
+            ? 'Remote · Moving Window'
+            : bestTarget
+              ? `Remote · ${bestTarget.label}`
+              : null
+        );
       } else {
         if (handCanvas) {
           handOcclusionRef.current.render(
@@ -1208,6 +1494,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      remoteCtrl.detach();
       clearHoveredElement();
       window.removeEventListener('resize', handleResize);
       webglRenderer.dispose();
