@@ -61,11 +61,9 @@ export class SpatialIntentEngine {
   private pinchState = false;
   private pinchLockStartMs = 0;
 
-  // Cursor velocity & magnetic target state
+  // Cursor smoothing & target lock state
   private smoothFingerX: number | null = null;
   private smoothFingerY: number | null = null;
-  private velX = 0;
-  private velY = 0;
   private lockedTargetId: string | null = null;
   private lockedTargetHoldUntilMs = 0;
 
@@ -144,12 +142,10 @@ export class SpatialIntentEngine {
       ? 1
       : Math.max(0, Math.min(0.96, normalizedProgress));
 
-    // 3. Smooth raw fingertip & track velocity
+    // 3. Smooth raw fingertip
     if (this.smoothFingerX === null || this.smoothFingerY === null) {
       this.smoothFingerX = inX;
       this.smoothFingerY = inY;
-      this.velX = 0;
-      this.velY = 0;
     } else {
       const prevX = this.smoothFingerX;
       const prevY = this.smoothFingerY;
@@ -160,8 +156,6 @@ export class SpatialIntentEngine {
           : 0.4;
       this.smoothFingerX = prevX + (inX - prevX) * alpha;
       this.smoothFingerY = prevY + (inY - prevY) * alpha;
-      this.velX = (this.smoothFingerX - prevX) / dtSec;
-      this.velY = (this.smoothFingerY - prevY) / dtSec;
     }
 
     const rawFingerX = this.smoothFingerX;
@@ -169,12 +163,12 @@ export class SpatialIntentEngine {
     let cursorX = rawFingerX;
     let cursorY = rawFingerY;
 
-    // 4. Magnetic Target Prediction & Pinch-Approach Lock
+    // 4. Precision Target Selection (Direct Hit First, Gentle Magnetic Halo Second)
     let bestTarget: SpatialTargetCandidate | null = null;
 
     if (!this.grabbingWindowId) {
       if (
-        (this.pinchState || pinchConfidence > 0.52) &&
+        (this.pinchState || pinchConfidence > 0.62) &&
         this.lockedTargetId &&
         nowMs < this.lockedTargetHoldUntilMs
       ) {
@@ -183,56 +177,64 @@ export class SpatialIntentEngine {
       }
 
       if (!bestTarget) {
-        let bestScore = Infinity;
+        let bestDirect: SpatialTargetCandidate | null = null;
+        let bestDirectDist = Infinity;
+        let bestHalo: SpatialTargetCandidate | null = null;
+        let bestHaloScore = Infinity;
 
         for (const c of candidates) {
           const dxBox = Math.max(c.minX - rawFingerX, 0, rawFingerX - c.maxX);
           const dyBox = Math.max(c.minY - rawFingerY, 0, rawFingerY - c.maxY);
           const edgeDist = Math.hypot(dxBox, dyBox);
 
-          // Generous magnetic halo: 50px around middle bottom move bar, 44px around buttons
-          const magnetRadius = c.kind === 'grab-bar' ? 50 : 44;
-          if (edgeDist > magnetRadius) continue;
-
           const centerDist = Math.hypot(
             rawFingerX - c.screenCenterX,
             rawFingerY - c.screenCenterY
           );
-          const hysteresisBonus = c.id === this.lockedTargetId ? -16 : 0;
 
-          let trajectoryBonus = 0;
-          const speed = Math.hypot(this.velX, this.velY);
-          if (speed > 35 && centerDist > 4) {
-            const dot =
-              ((c.screenCenterX - rawFingerX) * this.velX +
-                (c.screenCenterY - rawFingerY) * this.velY) /
-              (centerDist * speed);
-            if (dot > 0.35) trajectoryBonus = -9 * dot;
+          // Priority 1: Fingertip is DIRECTLY inside this exact button's box
+          if (edgeDist === 0) {
+            if (centerDist < bestDirectDist) {
+              bestDirectDist = centerDist;
+              bestDirect = c;
+            }
+            continue;
           }
 
-          const grabPriority = c.kind === 'grab-bar' && edgeDist < 14 ? -10 : 0;
+          // Priority 2: Gentle magnetic halo (16px for buttons so neighbors never steal clicks, 28px for Move bar)
+          const magnetRadius = c.kind === 'grab-bar' ? 28 : 16;
+          if (edgeDist > magnetRadius) continue;
 
-          const score =
-            edgeDist * 2.1 +
-            centerDist * 0.25 +
-            hysteresisBonus +
-            trajectoryBonus +
-            grabPriority;
+          const hysteresisBonus = c.id === this.lockedTargetId ? -5 : 0;
+          const score = edgeDist * 2.4 + centerDist * 0.15 + hysteresisBonus;
 
-          if (score < bestScore) {
-            bestScore = score;
-            bestTarget = c;
+          if (score < bestHaloScore) {
+            bestHaloScore = score;
+            bestHalo = c;
           }
         }
+
+        bestTarget = bestDirect ?? bestHalo;
       }
 
       if (bestTarget) {
         this.lockedTargetId = bestTarget.id;
-        if (pinchConfidence < 0.58) {
-          this.lockedTargetHoldUntilMs = nowMs + 340;
+        if (pinchConfidence < 0.62) {
+          this.lockedTargetHoldUntilMs = nowMs + 180;
         }
-        // Snap cursor smoothly onto target center (eliminates mid-air tremor)
-        const pull = bestTarget.kind === 'grab-bar' ? 0.65 : 0.78;
+        // Keep cursor closely aligned to actual fingertip while gently centering on target
+        const dxBox = Math.max(
+          bestTarget.minX - rawFingerX,
+          0,
+          rawFingerX - bestTarget.maxX
+        );
+        const dyBox = Math.max(
+          bestTarget.minY - rawFingerY,
+          0,
+          rawFingerY - bestTarget.maxY
+        );
+        const isInside = dxBox === 0 && dyBox === 0;
+        const pull = isInside ? 0.35 : 0.55;
         cursorX = rawFingerX + (bestTarget.screenCenterX - rawFingerX) * pull;
         cursorY = rawFingerY + (bestTarget.screenCenterY - rawFingerY) * pull;
       } else {
@@ -351,8 +353,6 @@ export class SpatialIntentEngine {
     this.pinchState = false;
     this.smoothFingerX = null;
     this.smoothFingerY = null;
-    this.velX = 0;
-    this.velY = 0;
     this.lockedTargetId = null;
     this.dwellTargetId = null;
     this.dwellLostSinceMs = null;

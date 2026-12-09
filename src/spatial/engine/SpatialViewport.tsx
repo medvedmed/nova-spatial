@@ -605,7 +605,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
      */
     const collectSpatialTargets = (
       viewportW: number,
-      viewportH: number
+      viewportH: number,
+      projCamera: THREE.PerspectiveCamera
     ): SpatialTargetCandidate[] => {
       const results: SpatialTargetCandidate[] = [];
       const searchSheet = document.querySelector<HTMLElement>('.nova-search-sheet');
@@ -686,7 +687,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           projCorner
             .set(px - winW * 0.5, winH * 0.5 - py, 0)
             .applyMatrix4(obj.matrixWorld)
-            .project(camera);
+            .project(projCamera);
           if (projCorner.z > 1 || projCorner.z < -1) return null;
           const sx = (projCorner.x * 0.5 + 0.5) * viewportW;
           const sy = (-projCorner.y * 0.5 + 0.5) * viewportH;
@@ -704,7 +705,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             0
           )
           .applyMatrix4(obj.matrixWorld)
-          .project(camera);
+          .project(projCamera);
 
         return {
           minX,
@@ -787,13 +788,12 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       rafId = requestAnimationFrame(animate);
 
       // 1. Camera orientation (Gravity-aligned 3DoF IMU or touch fallback)
-      const fullW = window.innerWidth;
-      const h = window.innerHeight;
+      const fullW = containerRef.current?.clientWidth || window.innerWidth;
+      const h = containerRef.current?.clientHeight || window.innerHeight;
       const isStereo = stereoModeRef.current;
       syncViewportSizes(fullW, h, isStereo);
       const w = isStereo ? Math.max(1, Math.floor(fullW * 0.5)) : fullW;
 
-      // 1. Camera orientation (Gravity-aligned 3DoF IMU or touch fallback)
       if (
         gyroEnabledRef.current &&
         gyroQuatRef.current &&
@@ -822,6 +822,21 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       camera.getWorldDirection(forwardVec);
       rightVec.crossVectors(forwardVec, camera.up).normalize();
       upVec.crossVectors(rightVec, forwardVec).normalize();
+
+      if (isStereo) {
+        const halfIpd = 0.032;
+        leftEyeCamera.position
+          .copy(camera.position)
+          .addScaledVector(rightVec, -halfIpd);
+        leftEyeCamera.quaternion.copy(camera.quaternion);
+        leftEyeCamera.updateMatrixWorld();
+
+        rightEyeCamera.position
+          .copy(camera.position)
+          .addScaledVector(rightVec, halfIpd);
+        rightEyeCamera.quaternion.copy(camera.quaternion);
+        rightEyeCamera.updateMatrixWorld();
+      }
 
       for (const win of windowsRef.current) {
         const entry = windowObjectsRef.current.get(win.id);
@@ -954,7 +969,11 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           aux.twoHandTargetId = null;
 
           // C. Collect pixel-exact 3D projected targets & run Spatial Intent AI
-          const targets = collectSpatialTargets(w, h);
+          const targets = collectSpatialTargets(
+            w,
+            h,
+            isStereo ? leftEyeCamera : camera
+          );
           const intent = intentEngineRef.current.update(
             primary,
             targets,
@@ -1168,20 +1187,6 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       }
 
       if (isStereo) {
-        // True Stereoscopic Dual-Eye Rendering (IPD = 64mm -> ±0.032m eye separation)
-        const halfIpd = 0.032;
-        leftEyeCamera.position
-          .copy(camera.position)
-          .addScaledVector(rightVec, -halfIpd);
-        leftEyeCamera.quaternion.copy(camera.quaternion);
-        leftEyeCamera.updateMatrixWorld();
-
-        rightEyeCamera.position
-          .copy(camera.position)
-          .addScaledVector(rightVec, halfIpd);
-        rightEyeCamera.quaternion.copy(camera.quaternion);
-        rightEyeCamera.updateMatrixWorld();
-
         webglRenderer.setScissorTest(true);
         webglRenderer.setScissor(0, 0, w, h);
         webglRenderer.setViewport(0, 0, w, h);
@@ -1434,7 +1439,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       />
       <div
         ref={css3dRightHostRef}
-        className={`nova-css3d-host is-right-eye ${stereoMode ? '' : 'is-hidden'}`}
+        className={`nova-css3d-host is-right-eye ${stereoMode ? '' : 'is-stereo-hidden'}`}
       />
       {stereoMode && <div className="nova-stereo-divider" aria-hidden="true" />}
 

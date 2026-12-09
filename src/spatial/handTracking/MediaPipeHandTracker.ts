@@ -120,8 +120,12 @@ export class MediaPipeHandTracker {
     // Exact object-fit: cover mapping from raw camera frame to eye viewport (half-width in stereo VR)
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    const sw = window.innerWidth || vw;
-    const sh = window.innerHeight || vh;
+    const sw =
+      (stereoMode ? window.innerWidth : video.clientWidth || window.innerWidth) ||
+      vw;
+    const sh =
+      (stereoMode ? window.innerHeight : video.clientHeight || window.innerHeight) ||
+      vh;
     const eyeW = stereoMode ? sw * 0.5 : sw;
     const videoAspect = vw / vh;
     const screenAspect = eyeW / sh;

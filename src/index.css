@@ -75,16 +75,23 @@ body,
   object-fit: cover;
 }
 
-.nova-camera-video.is-left-eye {
+.nova-camera-video.is-stereo-source {
+  position: fixed;
+  top: 0;
   left: 0;
-  right: auto;
-  width: 50%;
+  width: 2px;
+  height: 2px;
+  opacity: 0.001;
+  pointer-events: none;
 }
 
-.nova-camera-video.is-right-eye {
-  left: 50%;
-  right: auto;
-  width: 50%;
+.nova-stereo-video-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 .nova-camera-video.is-mirrored {
@@ -130,8 +137,10 @@ body,
   overflow: hidden;
 }
 
-.nova-css3d-host.is-hidden {
-  display: none;
+.nova-css3d-host.is-stereo-hidden {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .nova-stereo-divider {

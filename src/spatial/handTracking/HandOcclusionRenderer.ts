@@ -86,8 +86,8 @@ export class HandOcclusionRenderer {
     tether?: MagneticTetherInfo,
     stereoMode = false
   ): void {
-    const fullW = window.innerWidth;
-    const h = window.innerHeight;
+    const fullW = overlayCanvas.clientWidth || window.innerWidth;
+    const h = overlayCanvas.clientHeight || window.innerHeight;
     if (fullW <= 0 || h <= 0) return;
 
     if (overlayCanvas.width !== fullW || overlayCanvas.height !== h) {

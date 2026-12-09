@@ -56,7 +56,7 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
   onLensResolved,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const rightVideoRef = useRef<HTMLVideoElement | null>(null);
+  const stereoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const ultraWideIdRef = useRef<string | null>(null);
   const mainWideIdRef = useRef<string | null>(null);
@@ -69,14 +69,82 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
   const onLensResolvedRef = useRef(onLensResolved);
   onLensResolvedRef.current = onLensResolved;
 
-  // Keep right-eye video element attached to the active stream whenever stereoMode toggles
+  // Render synchronized Left + Right eye camera passthrough onto a single GPU canvas in stereoMode.
+  // (iOS Safari cannot play the same live camera MediaStream in two <video> elements simultaneously.)
   useEffect(() => {
-    const rv = rightVideoRef.current;
-    if (stereoMode && rv && streamRef.current) {
-      rv.srcObject = streamRef.current;
-      void rv.play().catch(() => {});
-    }
-  }, [stereoMode]);
+    if (!stereoMode || !enabled) return;
+    let rafId = 0;
+    const isMirrored = lensMode === 'front';
+
+    const drawStereoFrame = () => {
+      rafId = requestAnimationFrame(drawStereoFrame);
+      const video = videoRef.current;
+      const canvas = stereoCanvasRef.current;
+      if (
+        !video ||
+        !canvas ||
+        video.readyState < 2 ||
+        video.videoWidth === 0 ||
+        video.videoHeight === 0
+      ) {
+        return;
+      }
+
+      const fullW = canvas.clientWidth || window.innerWidth;
+      const h = canvas.clientHeight || window.innerHeight;
+      if (fullW <= 0 || h <= 0) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const cw = Math.round(fullW * dpr);
+      const ch = Math.round(h * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const eyeW = cw * 0.5;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const videoAspect = vw / vh;
+      const eyeAspect = eyeW / ch;
+
+      let sx = 0;
+      let sy = 0;
+      let sWidth = vw;
+      let sHeight = vh;
+      if (videoAspect > eyeAspect) {
+        sHeight = vh;
+        sWidth = vh * eyeAspect;
+        sx = (vw - sWidth) * 0.5;
+      } else {
+        sWidth = vw;
+        sHeight = vw / eyeAspect;
+        sy = (vh - sHeight) * 0.5;
+      }
+
+      for (let eye = 0; eye < 2; eye++) {
+        const dx = eye === 0 ? 0 : eyeW;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(dx, 0, eyeW, ch);
+        ctx.clip();
+        if (isMirrored) {
+          ctx.translate(dx + eyeW, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, eyeW, ch);
+        } else {
+          ctx.drawImage(video, sx, sy, sWidth, sHeight, dx, 0, eyeW, ch);
+        }
+        ctx.restore();
+      }
+    };
+
+    rafId = requestAnimationFrame(drawStereoFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [stereoMode, enabled, lensMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,9 +156,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
       }
       if (videoRef.current) {
         videoRef.current.srcObject = null;
-      }
-      if (rightVideoRef.current) {
-        rightVideoRef.current.srcObject = null;
       }
       onVideoReadyRef.current(null);
     };
@@ -210,10 +275,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
         if (video) {
           video.srcObject = stream;
           await video.play();
-          if (rightVideoRef.current) {
-            rightVideoRef.current.srcObject = stream;
-            void rightVideoRef.current.play().catch(() => {});
-          }
           onVideoReadyRef.current(video);
           onStatusChangeRef.current('active');
 
@@ -259,22 +320,14 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
       <video
         ref={videoRef}
         className={`nova-camera-video ${isMirrored ? 'is-mirrored' : ''} ${
-          stereoMode ? 'is-left-eye' : ''
+          stereoMode ? 'is-stereo-source' : ''
         }`}
         playsInline
         muted
         autoPlay
       />
-      {stereoMode && (
-        <video
-          ref={rightVideoRef}
-          className={`nova-camera-video is-right-eye ${
-            isMirrored ? 'is-mirrored' : ''
-          }`}
-          playsInline
-          muted
-          autoPlay
-        />
+      {stereoMode && enabled && (
+        <canvas ref={stereoCanvasRef} className="nova-stereo-video-canvas" />
       )}
       <div className="nova-passthrough-vignette" />
     </div>
