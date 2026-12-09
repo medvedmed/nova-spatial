@@ -8,6 +8,9 @@ import {
   ChevronDown,
   Compass,
   AlertTriangle,
+  Glasses,
+  X,
+  RotateCw,
 } from 'lucide-react';
 import {
   CameraPassthrough,
@@ -65,6 +68,10 @@ export function App() {
   const [showHandCoach, setShowHandCoach] = useState(false);
 
   const [gyroEnabled, setGyroEnabled] = useState(false);
+  const [stereoMode, setStereoMode] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
+  );
   const [trackingQuality, setTrackingQuality] =
     useState<TrackingQuality>('limited-touch');
   const [launcherVisible, setLauncherVisible] = useState(true);
@@ -104,6 +111,18 @@ export function App() {
         setTrackingQuality('webxr-6dof');
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const checkOrientation = () => {
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+    return () => {
+      window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('orientationchange', checkOrientation);
+    };
   }, []);
 
   useEffect(() => {
@@ -179,7 +198,7 @@ export function App() {
       const tracker = handTrackerRef.current;
       if (!video || !tracker) return;
 
-      const frame = tracker.processVideoFrame(video, mirrored);
+      const frame = tracker.processVideoFrame(video, mirrored, stereoMode);
       if (frame) {
         handFrameRef.current = frame;
         const count = frame.hands.length;
@@ -199,7 +218,7 @@ export function App() {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [spatialStarted, handTrackingEnabled, trackerStatus, lensMode]);
+  }, [spatialStarted, handTrackingEnabled, trackerStatus, lensMode, stereoMode]);
 
   const handleVideoReady = useCallback((video: HTMLVideoElement | null) => {
     videoElRef.current = video;
@@ -219,10 +238,14 @@ export function App() {
     []
   );
 
-  const handleStartSpatialMode = async () => {
+  const handleStartSpatialMode = async (enableStereo = false) => {
     setSpatialStarted(true);
     setCameraEnabled(true);
     setHandTrackingEnabled(true);
+    setStereoMode(enableStereo);
+    if (enableStereo) {
+      setLauncherVisible(false);
+    }
 
     const devOrient = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -243,6 +266,14 @@ export function App() {
       }
     } else if ('DeviceOrientationEvent' in window) {
       setGyroEnabled(true);
+    }
+
+    if (enableStereo && document.documentElement.requestFullscreen) {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        // iOS Safari may ignore requestFullscreen; standalone PWA or landscape works fine
+      }
     }
   };
 
@@ -415,6 +446,19 @@ export function App() {
     setLauncherVisible((v) => !v);
   }, []);
 
+  const handleToggleStereo = useCallback(() => {
+    setStereoMode((prev) => {
+      const next = !prev;
+      setLauncherVisible(!next);
+      showToast(
+        next
+          ? 'VR Split-Screen ON — rotate to landscape & place in headset'
+          : 'Exited VR Split-Screen'
+      );
+      return next;
+    });
+  }, [showToast]);
+
   const dockLensLabel =
     lensMode === 'front'
       ? 'Front'
@@ -428,6 +472,7 @@ export function App() {
       <CameraPassthrough
         enabled={cameraEnabled}
         lensMode={lensMode}
+        stereoMode={stereoMode}
         onVideoReady={handleVideoReady}
         onStatusChange={handleCameraStatusChange}
         onLensResolved={handleLensResolved}
@@ -441,6 +486,7 @@ export function App() {
           handFrameRef={handFrameRef}
           videoElRef={videoElRef}
           isMirrored={lensMode === 'front'}
+          stereoMode={stereoMode}
           gyroEnabled={gyroEnabled}
           showHandDebug={showHandDebug}
           recenterSignal={recenterSignal}
@@ -454,8 +500,8 @@ export function App() {
         />
       )}
 
-      {/* Layer 3: VisionOS-inspired HUD */}
-      {spatialStarted && (
+      {/* Layer 3: VisionOS-inspired HUD (hidden in Stereo VR mode to avoid eye split) */}
+      {spatialStarted && !stereoMode && (
         <header className="nova-status-bar">
           <div className="nova-status-pill">
             <span className="nova-brand-dot" />
@@ -535,15 +581,35 @@ export function App() {
         </header>
       )}
 
+      {/* Stereo VR Headset Controls: unobtrusive Exit VR pill on the center seam */}
+      {spatialStarted && stereoMode && (
+        <button
+          type="button"
+          className="nova-vr-exit-btn"
+          onClick={handleToggleStereo}
+          title="Exit VR Split-Screen"
+        >
+          <X size={13} />
+          <span>Exit VR</span>
+        </button>
+      )}
+
+      {spatialStarted && stereoMode && isPortrait && (
+        <div className="nova-vr-rotate-banner" role="status">
+          <RotateCw size={15} />
+          <span>Rotate iPhone to Landscape for VR Headset</span>
+        </div>
+      )}
+
       {/* Visible AI Intent & Gesture Indicator */}
-      {spatialStarted && activeGestureLabel && (
+      {spatialStarted && !stereoMode && activeGestureLabel && (
         <div className="nova-gesture-badge" role="status" aria-live="polite">
           <Hand size={13} />
           <span>{activeGestureLabel}</span>
         </div>
       )}
 
-      {showHandCoach && !activeGestureLabel && (
+      {showHandCoach && !stereoMode && !activeGestureLabel && (
         <div className="nova-hand-coach">
           Hold your open hand <strong>25–45 cm</strong> behind the{' '}
           <strong>{lensInfo.activeLabel}</strong> camera (keep palm visible)
@@ -556,12 +622,15 @@ export function App() {
         </div>
       )}
 
-      {toastMessage && <div className="nova-toast">{toastMessage}</div>}
+      {toastMessage && !stereoMode && (
+        <div className="nova-toast">{toastMessage}</div>
+      )}
 
       {/* Floating Spatial Launcher */}
       {spatialStarted && (
         <SpatialLauncher
-          visible={launcherVisible}
+          visible={launcherVisible && !stereoMode}
+          stereoMode={stereoMode}
           handTrackingEnabled={handTrackingEnabled}
           showHandDebug={showHandDebug}
           gyroEnabled={gyroEnabled}
@@ -575,6 +644,7 @@ export function App() {
             setRecenterSignal((s) => s + 1);
             showToast('Recentered spatial room');
           }}
+          onToggleStereo={handleToggleStereo}
           onToggleHandTracking={handleToggleHandTracking}
           onToggleHandDebug={handleToggleHandDebug}
           onToggleGyro={() => void handleToggleGyro()}
@@ -592,8 +662,8 @@ export function App() {
             <h1>NOVA Spatial</h1>
             <p>
               Vision Pro-inspired hand occlusion keeps your real hand visible
-              on top of floating windows with magnetic aim, light-pinch, and
-              Smart Dwell auto-click.
+              on top of floating windows with magnetic aim, light-pinch,
+              Smart Dwell auto-click, and stereoscopic VR headset mode.
             </p>
 
             <div className="nova-gesture-hints">
@@ -610,8 +680,8 @@ export function App() {
                 <span>Pinch middle bottom line to move</span>
               </div>
               <div className="nova-hint-item">
-                <strong>2-Hand Pinch</strong>
-                <span>Resize window smoothly</span>
+                <strong>VR Split-Screen</strong>
+                <span>Stereoscopic 3D for phone VR headsets</span>
               </div>
             </div>
 
@@ -619,10 +689,18 @@ export function App() {
               <button
                 type="button"
                 className="nova-primary-cta"
-                onClick={() => void handleStartSpatialMode()}
+                onClick={() => void handleStartSpatialMode(false)}
               >
                 <Camera size={17} />
                 <span>Start Spatial Mode</span>
+              </button>
+              <button
+                type="button"
+                className="nova-vr-cta"
+                onClick={() => void handleStartSpatialMode(true)}
+              >
+                <Glasses size={17} />
+                <span>Start VR Headset Mode (Split-Screen)</span>
               </button>
               <button
                 type="button"

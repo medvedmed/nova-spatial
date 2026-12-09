@@ -41,29 +41,31 @@ export class GestureRecognizer {
     const indexMcp = isoLandmarks[5];
     const indexPip = isoLandmarks[6];
     const indexTip = isoLandmarks[8];
-    const middleMcp = isoLandmarks[9];
     const middlePip = isoLandmarks[10];
     const middleTip = isoLandmarks[12];
     const ringPip = isoLandmarks[14];
     const ringTip = isoLandmarks[16];
-    const pinkyMcp = isoLandmarks[17];
     const pinkyPip = isoLandmarks[18];
     const pinkyTip = isoLandmarks[20];
 
-    // Multi-anchor isotropic hand scale (robust to wrist clipping / camera tilt)
-    const palmLength = dist2D(wrist, middleMcp);
-    const knuckleSpan = dist2D(indexMcp, pinkyMcp) * 1.28;
-    const indexProxSpan = dist2D(indexMcp, indexPip) * 2.15;
-    const handScale = Math.max(0.035, palmLength, knuckleSpan, indexProxSpan);
+    // Depth-matched local finger-bone scale (immune to close-up ultra-wide perspective stretch!)
+    const indexProxLen = dist2D(indexMcp, indexPip);
+    const indexDistLen = dist2D(indexPip, indexTip);
+    const thumbProxLen = dist2D(isoLandmarks[2], thumbIp);
+    const localFingerScale = Math.max(
+      0.025,
+      indexProxLen,
+      indexDistLen,
+      thumbProxLen
+    );
 
-    // Isotropic thumb-tip to index-tip pinch ratio
+    // Local pinch ratio: ~1.1-1.6 when open, ~0.20-0.44 when thumb & index pads touch
     const pinchDist = dist2D(thumbTip, indexTip);
-    const pinchRatio = pinchDist / handScale;
+    const pinchRatio = pinchDist / localFingerScale;
 
     const wasPinching = this.prevPinchState.get(handId) ?? false;
-    // MediaPipe landmarks 4 & 8 are phalanx centers (~0.40-0.48 apart when finger pads touch)
     const pinchEnterThreshold = 0.48;
-    const pinchExitThreshold = 0.60;
+    const pinchExitThreshold = 0.64;
 
     const isPinching = wasPinching
       ? pinchRatio < pinchExitThreshold
@@ -72,7 +74,7 @@ export class GestureRecognizer {
     this.prevPinchState.set(handId, isPinching);
 
     // Continuous 0..1 pinch approach gauge (reaches 1.0 when pinched)
-    const rawStrength = 1 - (pinchRatio - 0.44) / 0.42;
+    const rawStrength = 1 - (pinchRatio - 0.44) / 0.68;
     const pinchStrength = isPinching
       ? 1
       : Math.max(0, Math.min(0.95, rawStrength));

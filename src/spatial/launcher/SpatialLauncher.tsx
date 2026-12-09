@@ -9,11 +9,13 @@ import {
   Hand,
   Compass,
   Bug,
+  Glasses,
 } from 'lucide-react';
 import type { SpatialAppType } from '../xr/types';
 
 interface SpatialLauncherProps {
   visible: boolean;
+  stereoMode: boolean;
   handTrackingEnabled: boolean;
   showHandDebug: boolean;
   gyroEnabled: boolean;
@@ -24,6 +26,7 @@ interface SpatialLauncherProps {
   onRestoreLayout: () => void;
   onCycleLens: () => void;
   onRecenter: () => void;
+  onToggleStereo: () => void;
   onToggleHandTracking: () => void;
   onToggleHandDebug: () => void;
   onToggleGyro: () => void;
@@ -31,6 +34,7 @@ interface SpatialLauncherProps {
 
 export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
   visible,
+  stereoMode,
   handTrackingEnabled,
   showHandDebug,
   gyroEnabled,
@@ -41,6 +45,7 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
   onRestoreLayout,
   onCycleLens,
   onRecenter,
+  onToggleStereo,
   onToggleHandTracking,
   onToggleHandDebug,
   onToggleGyro,
@@ -108,6 +113,18 @@ export const SpatialLauncher: React.FC<SpatialLauncherProps> = ({
       <div className="nova-dock-divider" />
 
       <div className="nova-launcher-group">
+        <button
+          type="button"
+          className={`nova-dock-item ${stereoMode ? 'is-active' : ''}`}
+          onClick={onToggleStereo}
+          title="Toggle Stereoscopic Side-by-Side VR Headset Mode"
+        >
+          <span className="nova-dock-icon">
+            <Glasses size={17} />
+          </span>
+          <span className="nova-dock-label">VR Split</span>
+        </button>
+
         <button
           type="button"
           className={`nova-dock-item ${handTrackingEnabled ? 'is-active' : ''}`}

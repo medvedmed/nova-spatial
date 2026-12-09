@@ -75,6 +75,18 @@ body,
   object-fit: cover;
 }
 
+.nova-camera-video.is-left-eye {
+  left: 0;
+  right: auto;
+  width: 50%;
+}
+
+.nova-camera-video.is-right-eye {
+  left: 50%;
+  right: auto;
+  width: 50%;
+}
+
 .nova-camera-video.is-mirrored {
   transform: scaleX(-1);
 }
@@ -102,6 +114,37 @@ body,
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.nova-css3d-host.is-left-eye {
+  left: 0;
+  right: auto;
+  width: 50%;
+  overflow: hidden;
+}
+
+.nova-css3d-host.is-right-eye {
+  left: 50%;
+  right: auto;
+  width: 50%;
+  overflow: hidden;
+}
+
+.nova-css3d-host.is-hidden {
+  display: none;
+}
+
+.nova-stereo-divider {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(0, 0, 0, 0.85);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 55;
 }
 
 .nova-webgl-host canvas {
@@ -1352,6 +1395,70 @@ body,
 
 .nova-secondary-cta:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+
+.nova-vr-cta {
+  height: 44px;
+  border-radius: 15px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 116, 144, 0.34);
+  color: #e0f2fe;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.nova-vr-cta:hover {
+  background: rgba(14, 116, 144, 0.52);
+  transform: translateY(-1px);
+}
+
+.nova-vr-exit-btn {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 14, 22, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: rgba(240, 249, 255, 0.92);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nova-vr-rotate-banner {
+  position: fixed;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 66;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.9);
+  border: 1px solid rgba(125, 211, 252, 0.65);
+  color: #f0f9ff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 @media (max-width: 640px) {

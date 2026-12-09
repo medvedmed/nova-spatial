@@ -53,9 +53,9 @@ const DWELL_FLICKER_GRACE_MS = 180;
  * 4. Strict Middle-Bottom-Bar Window Moving (nothing else ever drags a window).
  */
 export class SpatialIntentEngine {
-  // Adaptive pinch distribution
-  private observedOpenRatio = 0.84;
-  private observedClosedRatio = 0.32;
+  // Adaptive pinch distribution (local finger-bone scale: ~1.2 open, ~0.30 pinched)
+  private observedOpenRatio = 1.22;
+  private observedClosedRatio = 0.30;
   private prevRatio: number | null = null;
   private prevTimeMs: number | null = null;
   private pinchState = false;
@@ -110,23 +110,23 @@ export class SpatialIntentEngine {
     this.prevRatio = ratio;
     this.prevTimeMs = nowMs;
 
-    if (!nearEdge && ratio > 0.62 && ratio < 1.4) {
+    if (!nearEdge && ratio > 0.85 && ratio < 2.2) {
       this.observedOpenRatio = this.observedOpenRatio * 0.985 + ratio * 0.015;
     }
-    if (!nearEdge && ratio < 0.44 && ratio > 0.08) {
+    if (!nearEdge && ratio < 0.45 && ratio > 0.08) {
       this.observedClosedRatio =
         this.observedClosedRatio * 0.96 + ratio * 0.04;
     }
 
-    const span = Math.max(0.24, this.observedOpenRatio - this.observedClosedRatio);
-    // Natural fingertip-pad contact sits around 0.40-0.50 in MediaPipe phalanx-center units
+    const span = Math.max(0.45, this.observedOpenRatio - this.observedClosedRatio);
+    // Local finger-bone scale: clearly open is >0.95, touching pads is 0.22-0.48
     const baseEnter = Math.min(
-      0.54,
-      Math.max(0.45, this.observedClosedRatio + span * 0.42)
+      0.52,
+      Math.max(0.42, this.observedClosedRatio + span * 0.24)
     );
-    const fastCloseBonus = closureVelocity < -0.7 ? 0.05 : 0;
+    const fastCloseBonus = closureVelocity < -1.1 ? 0.05 : 0;
     const enterThreshold = baseEnter + fastCloseBonus;
-    const exitThreshold = Math.min(0.66, baseEnter + 0.13);
+    const exitThreshold = Math.min(0.68, baseEnter + 0.16);
 
     if (!nearEdge) {
       if (this.pinchState) {
@@ -139,7 +139,7 @@ export class SpatialIntentEngine {
     }
 
     const normalizedProgress =
-      1 - (ratio - (baseEnter - 0.03)) / Math.max(0.24, span * 0.85);
+      1 - (ratio - (baseEnter - 0.03)) / Math.max(0.45, span * 0.72);
     const pinchConfidence = this.pinchState
       ? 1
       : Math.max(0, Math.min(0.96, normalizedProgress));

@@ -110,6 +110,7 @@ interface SpatialViewportProps {
   handFrameRef: React.MutableRefObject<HandTrackingFrame | null>;
   videoElRef: React.MutableRefObject<HTMLVideoElement | null>;
   isMirrored: boolean;
+  stereoMode: boolean;
   gyroEnabled: boolean;
   showHandDebug: boolean;
   recenterSignal: number;
@@ -128,6 +129,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   handFrameRef,
   videoElRef,
   isMirrored,
+  stereoMode,
   gyroEnabled,
   showHandDebug,
   recenterSignal,
@@ -142,15 +144,23 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const webglHostRef = useRef<HTMLDivElement | null>(null);
   const css3dHostRef = useRef<HTMLDivElement | null>(null);
+  const css3dRightHostRef = useRef<HTMLDivElement | null>(null);
   const handCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const cssSceneRef = useRef<THREE.Scene | null>(null);
+  const cssSceneRightRef = useRef<THREE.Scene | null>(null);
   const windowObjectsRef = useRef<
+    Map<string, { obj: CSS3DObject; el: HTMLDivElement }>
+  >(new Map());
+  const rightWindowObjectsRef = useRef<
     Map<string, { obj: CSS3DObject; el: HTMLDivElement }>
   >(new Map());
 
   const [portalTargets, setPortalTargets] = useState<
+    Record<string, HTMLDivElement>
+  >({});
+  const [rightPortalTargets, setRightPortalTargets] = useState<
     Record<string, HTMLDivElement>
   >({});
 
@@ -161,6 +171,9 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   const cursorElRef = useRef<HTMLDivElement | null>(null);
   const cursorRingRef = useRef<SVGCircleElement | null>(null);
   const dwellRingRef = useRef<SVGCircleElement | null>(null);
+  const rightCursorElRef = useRef<HTMLDivElement | null>(null);
+  const rightCursorRingRef = useRef<SVGCircleElement | null>(null);
+  const rightDwellRingRef = useRef<SVGCircleElement | null>(null);
   const prevHoveredWinRef = useRef<string | null>(null);
   const prevHoveredElRef = useRef<HTMLElement | null>(null);
   const prevGestureLabelRef = useRef<string | null>(null);
@@ -173,6 +186,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
 
   const isMirroredRef = useRef(isMirrored);
   isMirroredRef.current = isMirrored;
+  const stereoModeRef = useRef(stereoMode);
+  stereoModeRef.current = stereoMode;
 
   // Camera orientation refs
   const touchLookRef = useRef({
@@ -437,7 +452,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   useEffect(() => {
     const webglHost = webglHostRef.current;
     const css3dHost = css3dHostRef.current;
-    if (!webglHost || !css3dHost) return;
+    const css3dRightHost = css3dRightHostRef.current;
+    if (!webglHost || !css3dHost || !css3dRightHost) return;
 
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -452,9 +468,14 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     camera.position.set(0, 0, 0);
     cameraRef.current = camera;
 
+    const leftEyeCamera = new THREE.PerspectiveCamera(62, aspect * 0.5, 0.05, 50);
+    const rightEyeCamera = new THREE.PerspectiveCamera(62, aspect * 0.5, 0.05, 50);
+
     const webglScene = new THREE.Scene();
     const cssScene = new THREE.Scene();
+    const cssSceneRight = new THREE.Scene();
     cssSceneRef.current = cssScene;
+    cssSceneRightRef.current = cssSceneRight;
 
     const webglRenderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -466,18 +487,24 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     webglRenderer.setClearColor(0x000000, 0);
     webglHost.appendChild(webglRenderer.domElement);
 
-    const cssRenderer = new CSS3DRenderer();
-    cssRenderer.setSize(width, height);
-    cssRenderer.domElement.style.position = 'absolute';
-    cssRenderer.domElement.style.inset = '0';
-    cssRenderer.domElement.style.pointerEvents = 'none';
-    const viewEl = cssRenderer.domElement.firstElementChild as HTMLElement | null;
-    if (viewEl) {
-      viewEl.style.pointerEvents = 'none';
-      const camEl = viewEl.firstElementChild as HTMLElement | null;
-      if (camEl) camEl.style.pointerEvents = 'none';
-    }
-    css3dHost.appendChild(cssRenderer.domElement);
+    const initCSSRenderer = (host: HTMLDivElement): CSS3DRenderer => {
+      const r = new CSS3DRenderer();
+      r.setSize(width, height);
+      r.domElement.style.position = 'absolute';
+      r.domElement.style.inset = '0';
+      r.domElement.style.pointerEvents = 'none';
+      const vEl = r.domElement.firstElementChild as HTMLElement | null;
+      if (vEl) {
+        vEl.style.pointerEvents = 'none';
+        const cEl = vEl.firstElementChild as HTMLElement | null;
+        if (cEl) cEl.style.pointerEvents = 'none';
+      }
+      host.appendChild(r.domElement);
+      return r;
+    };
+
+    const cssRenderer = initCSSRenderer(css3dHost);
+    const cssRendererRight = initCSSRenderer(css3dRightHost);
 
     const ringGeo = new THREE.RingGeometry(2.6, 2.62, 72);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -491,16 +518,62 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
     horizonRing.position.set(0, -1.15, 0);
     webglScene.add(horizonRing);
 
-    const handleResize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      camera.aspect = w / h;
-      camera.fov = camera.aspect < 0.75 ? 64 : 54;
-      camera.updateProjectionMatrix();
+    let lastLayoutW = 0;
+    let lastLayoutH = 0;
+    let lastLayoutStereo: boolean | null = null;
+
+    const syncViewportSizes = (w: number, h: number, isStereo: boolean) => {
+      if (
+        w === lastLayoutW &&
+        h === lastLayoutH &&
+        isStereo === lastLayoutStereo
+      ) {
+        return;
+      }
+      lastLayoutW = w;
+      lastLayoutH = h;
+      lastLayoutStereo = isStereo;
+
       webglRenderer.setSize(w, h);
-      cssRenderer.setSize(w, h);
+      if (isStereo) {
+        const eyeW = Math.max(1, Math.floor(w * 0.5));
+        const eyeAspect = eyeW / Math.max(1, h);
+        const stereoFov = 62;
+
+        camera.aspect = eyeAspect;
+        camera.fov = stereoFov;
+        camera.updateProjectionMatrix();
+
+        leftEyeCamera.aspect = eyeAspect;
+        leftEyeCamera.fov = stereoFov;
+        leftEyeCamera.updateProjectionMatrix();
+
+        rightEyeCamera.aspect = eyeAspect;
+        rightEyeCamera.fov = stereoFov;
+        rightEyeCamera.updateProjectionMatrix();
+
+        cssRenderer.setSize(eyeW, h);
+        cssRendererRight.setSize(eyeW, h);
+      } else {
+        const fullAspect = w / Math.max(1, h);
+        camera.aspect = fullAspect;
+        camera.fov = fullAspect < 0.75 ? 64 : 54;
+        camera.updateProjectionMatrix();
+        webglRenderer.setScissorTest(false);
+        webglRenderer.setViewport(0, 0, w, h);
+        cssRenderer.setSize(w, h);
+      }
+    };
+
+    const handleResize = () => {
+      syncViewportSizes(
+        window.innerWidth,
+        window.innerHeight,
+        stereoModeRef.current
+      );
     };
     window.addEventListener('resize', handleResize);
+    syncViewportSizes(width, height, stereoModeRef.current);
 
     const forwardVec = new THREE.Vector3();
     const rightVec = new THREE.Vector3();
@@ -714,6 +787,13 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       rafId = requestAnimationFrame(animate);
 
       // 1. Camera orientation (Gravity-aligned 3DoF IMU or touch fallback)
+      const fullW = window.innerWidth;
+      const h = window.innerHeight;
+      const isStereo = stereoModeRef.current;
+      syncViewportSizes(fullW, h, isStereo);
+      const w = isStereo ? Math.max(1, Math.floor(fullW * 0.5)) : fullW;
+
+      // 1. Camera orientation (Gravity-aligned 3DoF IMU or touch fallback)
       if (
         gyroEnabledRef.current &&
         gyroQuatRef.current &&
@@ -738,7 +818,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       }
       camera.updateMatrixWorld();
 
-      // 2. Position windows strictly according to mode
+      // 2. Position windows strictly according to mode (and mirror to right eye in stereo)
       camera.getWorldDirection(forwardVec);
       rightVec.crossVectors(forwardVec, camera.up).normalize();
       upVec.crossVectors(rightVec, forwardVec).normalize();
@@ -774,12 +854,19 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         );
         const s = CSS3D_BASE_SCALE * clampedScale;
         obj.scale.set(s, s, s);
+
+        if (isStereo) {
+          const rEntry = rightWindowObjectsRef.current.get(win.id);
+          if (rEntry) {
+            rEntry.obj.position.copy(obj.position);
+            rEntry.obj.quaternion.copy(obj.quaternion);
+            rEntry.obj.scale.copy(obj.scale);
+          }
+        }
       }
 
       // 3. Top-Layer Real-Hand Occlusion + On-Device Spatial Intent AI Engine
       const handFrame = handFrameRef.current;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
       const debugMode = showHandDebugRef.current;
       const now = performance.now();
       const hands = handFrame?.hands ?? [];
@@ -998,34 +1085,45 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
               : intent.intentLabel
           );
 
-          // Direct DOM cursor + Pinch Ring + Smart Dwell Ring update
+          // Direct DOM cursor + Pinch Ring + Smart Dwell Ring update (Left + Right Eye in Stereo)
+          const pinchOffset = `${87.96 * (1 - intent.pinchConfidence)}`;
+          const dwellOffset = `${116.24 * (1 - intent.dwellProgress)}`;
+          const isInteractive = Boolean(intent.lockedTarget);
+
           const cursorEl = cursorElRef.current;
           if (cursorEl) {
             cursorEl.style.display = 'flex';
             cursorEl.style.transform = `translate3d(${intent.cursorX}px, ${intent.cursorY}px, 0)`;
             cursorEl.classList.toggle('is-pinching', intent.isPinching);
-            cursorEl.classList.toggle(
-              'is-interactive',
-              Boolean(intent.lockedTarget)
-            );
+            cursorEl.classList.toggle('is-interactive', isInteractive);
           }
-          const ringEl = cursorRingRef.current;
-          if (ringEl) {
-            const pinchCircumference = 87.96;
-            ringEl.style.strokeDashoffset = `${
-              pinchCircumference * (1 - intent.pinchConfidence)
-            }`;
+          if (cursorRingRef.current) {
+            cursorRingRef.current.style.strokeDashoffset = pinchOffset;
           }
-          const dwellEl = dwellRingRef.current;
-          if (dwellEl) {
-            const dwellCircumference = 116.24;
-            dwellEl.style.strokeDashoffset = `${
-              dwellCircumference * (1 - intent.dwellProgress)
-            }`;
+          if (dwellRingRef.current) {
+            dwellRingRef.current.style.strokeDashoffset = dwellOffset;
+          }
+
+          const rightCursorEl = rightCursorElRef.current;
+          if (rightCursorEl) {
+            if (isStereo) {
+              rightCursorEl.style.display = 'flex';
+              rightCursorEl.style.transform = `translate3d(${w + intent.cursorX}px, ${intent.cursorY}px, 0)`;
+              rightCursorEl.classList.toggle('is-pinching', intent.isPinching);
+              rightCursorEl.classList.toggle('is-interactive', isInteractive);
+              if (rightCursorRingRef.current) {
+                rightCursorRingRef.current.style.strokeDashoffset = pinchOffset;
+              }
+              if (rightDwellRingRef.current) {
+                rightDwellRingRef.current.style.strokeDashoffset = dwellOffset;
+              }
+            } else {
+              rightCursorEl.style.display = 'none';
+            }
           }
         }
 
-        // Composite real camera hand ON TOP OF floating Browser/Video windows!
+        // Composite real camera hand ON TOP OF floating Browser/Video windows (both eyes in stereo!)
         if (handCanvas) {
           handOcclusionRef.current.render(
             handCanvas,
@@ -1033,7 +1131,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             hands,
             isMirroredRef.current,
             debugMode,
-            tether
+            tether,
+            isStereo
           );
         }
       } else {
@@ -1043,13 +1142,17 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             null,
             [],
             isMirroredRef.current,
-            false
+            false,
+            undefined,
+            isStereo
           );
         }
         intentEngineRef.current.reset();
-        const cursorEl = cursorElRef.current;
-        if (cursorEl) {
-          cursorEl.style.display = 'none';
+        if (cursorElRef.current) {
+          cursorElRef.current.style.display = 'none';
+        }
+        if (rightCursorElRef.current) {
+          rightCursorElRef.current.style.display = 'none';
         }
         clearHoveredElement();
         if (prevHoveredWinRef.current !== null) {
@@ -1064,8 +1167,36 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         reportGesture(null);
       }
 
-      webglRenderer.render(webglScene, camera);
-      cssRenderer.render(cssScene, camera);
+      if (isStereo) {
+        // True Stereoscopic Dual-Eye Rendering (IPD = 64mm -> ±0.032m eye separation)
+        const halfIpd = 0.032;
+        leftEyeCamera.position
+          .copy(camera.position)
+          .addScaledVector(rightVec, -halfIpd);
+        leftEyeCamera.quaternion.copy(camera.quaternion);
+        leftEyeCamera.updateMatrixWorld();
+
+        rightEyeCamera.position
+          .copy(camera.position)
+          .addScaledVector(rightVec, halfIpd);
+        rightEyeCamera.quaternion.copy(camera.quaternion);
+        rightEyeCamera.updateMatrixWorld();
+
+        webglRenderer.setScissorTest(true);
+        webglRenderer.setScissor(0, 0, w, h);
+        webglRenderer.setViewport(0, 0, w, h);
+        webglRenderer.render(webglScene, leftEyeCamera);
+
+        webglRenderer.setScissor(w, 0, fullW - w, h);
+        webglRenderer.setViewport(w, 0, fullW - w, h);
+        webglRenderer.render(webglScene, rightEyeCamera);
+
+        cssRenderer.render(cssScene, leftEyeCamera);
+        cssRendererRight.render(cssSceneRight, rightEyeCamera);
+      } else {
+        webglRenderer.render(webglScene, camera);
+        cssRenderer.render(cssScene, camera);
+      }
     };
 
     rafId = requestAnimationFrame(animate);
@@ -1077,48 +1208,58 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       webglRenderer.dispose();
       webglHost.removeChild(webglRenderer.domElement);
       css3dHost.removeChild(cssRenderer.domElement);
+      css3dRightHost.removeChild(cssRendererRight.domElement);
     };
   }, [handFrameRef, videoElRef, clampFollowOffset]);
 
-  // Synchronize CSS3DObject nodes with `windows` prop
+  // Synchronize CSS3DObject nodes with `windows` prop (for both Mono/Left & Right Stereo scenes)
   useEffect(() => {
     const cssScene = cssSceneRef.current;
-    if (!cssScene) return;
+    const cssSceneRight = cssSceneRightRef.current;
+    if (!cssScene || !cssSceneRight) return;
 
-    const existingMap = windowObjectsRef.current;
-    const activeIds = new Set(windows.map((w) => w.id));
-    let changed = false;
+    const syncSceneMap = (
+      scene: THREE.Scene,
+      map: Map<string, { obj: CSS3DObject; el: HTMLDivElement }>,
+      setTargets: React.Dispatch<React.SetStateAction<Record<string, HTMLDivElement>>>
+    ) => {
+      const activeIds = new Set(windows.map((w) => w.id));
+      let changed = false;
 
-    for (const [id, entry] of existingMap.entries()) {
-      if (!activeIds.has(id)) {
-        cssScene.remove(entry.obj);
-        existingMap.delete(id);
-        changed = true;
+      for (const [id, entry] of map.entries()) {
+        if (!activeIds.has(id)) {
+          scene.remove(entry.obj);
+          map.delete(id);
+          changed = true;
+        }
       }
-    }
 
-    for (const win of windows) {
-      if (!existingMap.has(win.id)) {
-        const el = document.createElement('div');
-        el.style.pointerEvents = 'auto';
-        const obj = new CSS3DObject(el);
-        obj.position.set(win.position.x, win.position.y, win.position.z);
-        obj.rotation.set(win.rotation.x, win.rotation.y, win.rotation.z);
-        const s = CSS3D_BASE_SCALE * win.scale;
-        obj.scale.set(s, s, s);
-        cssScene.add(obj);
-        existingMap.set(win.id, { obj, el });
-        changed = true;
+      for (const win of windows) {
+        if (!map.has(win.id)) {
+          const el = document.createElement('div');
+          el.style.pointerEvents = 'auto';
+          const obj = new CSS3DObject(el);
+          obj.position.set(win.position.x, win.position.y, win.position.z);
+          obj.rotation.set(win.rotation.x, win.rotation.y, win.rotation.z);
+          const s = CSS3D_BASE_SCALE * win.scale;
+          obj.scale.set(s, s, s);
+          scene.add(obj);
+          map.set(win.id, { obj, el });
+          changed = true;
+        }
       }
-    }
 
-    if (changed) {
-      const nextTargets: Record<string, HTMLDivElement> = {};
-      for (const [id, entry] of existingMap.entries()) {
-        nextTargets[id] = entry.el;
+      if (changed) {
+        const nextTargets: Record<string, HTMLDivElement> = {};
+        for (const [id, entry] of map.entries()) {
+          nextTargets[id] = entry.el;
+        }
+        setTargets(nextTargets);
       }
-      setPortalTargets(nextTargets);
-    }
+    };
+
+    syncSceneMap(cssScene, windowObjectsRef.current, setPortalTargets);
+    syncSceneMap(cssSceneRight, rightWindowObjectsRef.current, setRightPortalTargets);
   }, [windows]);
 
   // Touch / Mouse fallback handlers
@@ -1283,12 +1424,21 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   return (
     <div
       ref={containerRef}
-      className="nova-spatial-viewport"
+      className={`nova-spatial-viewport ${stereoMode ? 'is-stereo' : ''}`}
       onPointerDown={handleBackgroundPointerDown}
     >
       <div ref={webglHostRef} className="nova-webgl-host" />
-      <div ref={css3dHostRef} className="nova-css3d-host" />
+      <div
+        ref={css3dHostRef}
+        className={`nova-css3d-host ${stereoMode ? 'is-left-eye' : ''}`}
+      />
+      <div
+        ref={css3dRightHostRef}
+        className={`nova-css3d-host is-right-eye ${stereoMode ? '' : 'is-hidden'}`}
+      />
+      {stereoMode && <div className="nova-stereo-divider" aria-hidden="true" />}
 
+      {/* Left / Mono Eye Window Portals */}
       {windows.map((win) => {
         const targetEl = portalTargets[win.id];
         if (!targetEl) return null;
@@ -1311,6 +1461,30 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         );
       })}
 
+      {/* Right Eye Window Portals (rendered only when VR Stereo Split-Screen is active) */}
+      {stereoMode &&
+        windows.map((win) => {
+          const targetEl = rightPortalTargets[win.id];
+          if (!targetEl) return null;
+          return createPortal(
+            <SpatialWindowFrame
+              win={win}
+              isFocused={focusedWindowId === win.id}
+              isHandHovered={hoveredWindowId === win.id}
+              isHandGrabbed={grabbedWindowId === win.id}
+              isHandResizing={resizingWindowId === win.id}
+              onFocus={onFocusWindow}
+              onClose={onCloseWindow}
+              onToggleMode={handleToggleWindowModeSeamless}
+              onPointerMoveStart={handleWindowPointerMoveStart}
+              onPointerResizeStart={handleWindowPointerResizeStart}
+              onAppStateChange={(id, appState) => onUpdateWindow(id, { appState })}
+            />,
+            targetEl,
+            `${win.id}-right`
+          );
+        })}
+
       {/* Top-Layer Real-Hand Occlusion Canvas (renders real camera hand ON TOP OF windows!) */}
       {createPortal(
         <canvas
@@ -1321,7 +1495,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         document.body
       )}
 
-      {/* Spatial Hand Cursor Reticle + Dual Pinch & Smart Dwell Rings */}
+      {/* Left / Mono Spatial Hand Cursor Reticle */}
       {createPortal(
         <div
           ref={cursorElRef}
@@ -1329,7 +1503,6 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           style={{ display: 'none' }}
         >
           <svg className="nova-pinch-ring" viewBox="0 0 44 44">
-            {/* Outer Smart Dwell Auto-Click Ring */}
             <circle
               ref={dwellRingRef}
               className="nova-dwell-ring-fill"
@@ -1339,10 +1512,42 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
               strokeDasharray="116.24"
               strokeDashoffset="116.24"
             />
-            {/* Inner Pinch Closeness Ring */}
             <circle className="nova-pinch-ring-bg" cx="22" cy="22" r="14" />
             <circle
               ref={cursorRingRef}
+              className="nova-pinch-ring-fill"
+              cx="22"
+              cy="22"
+              r="14"
+              strokeDasharray="87.96"
+              strokeDashoffset="87.96"
+            />
+          </svg>
+          <div className="nova-cursor-core" />
+        </div>,
+        document.body
+      )}
+
+      {/* Right Eye Spatial Hand Cursor Reticle (Stereo VR Mode) */}
+      {createPortal(
+        <div
+          ref={rightCursorElRef}
+          className="nova-spatial-cursor"
+          style={{ display: 'none' }}
+        >
+          <svg className="nova-pinch-ring" viewBox="0 0 44 44">
+            <circle
+              ref={rightDwellRingRef}
+              className="nova-dwell-ring-fill"
+              cx="22"
+              cy="22"
+              r="18.5"
+              strokeDasharray="116.24"
+              strokeDashoffset="116.24"
+            />
+            <circle className="nova-pinch-ring-bg" cx="22" cy="22" r="14" />
+            <circle
+              ref={rightCursorRingRef}
               className="nova-pinch-ring-fill"
               cx="22"
               cy="22"

@@ -6,6 +6,7 @@ export type CameraStatus = 'idle' | 'requesting' | 'active' | 'denied' | 'unavai
 interface CameraPassthroughProps {
   enabled: boolean;
   lensMode: CameraLensMode;
+  stereoMode?: boolean;
   onVideoReady: (video: HTMLVideoElement | null) => void;
   onStatusChange: (status: CameraStatus, error?: string) => void;
   onLensResolved?: (info: {
@@ -49,11 +50,13 @@ function buildVideoConstraints(
 export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
   enabled,
   lensMode,
+  stereoMode = false,
   onVideoReady,
   onStatusChange,
   onLensResolved,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const rightVideoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const ultraWideIdRef = useRef<string | null>(null);
   const mainWideIdRef = useRef<string | null>(null);
@@ -66,6 +69,15 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
   const onLensResolvedRef = useRef(onLensResolved);
   onLensResolvedRef.current = onLensResolved;
 
+  // Keep right-eye video element attached to the active stream whenever stereoMode toggles
+  useEffect(() => {
+    const rv = rightVideoRef.current;
+    if (stereoMode && rv && streamRef.current) {
+      rv.srcObject = streamRef.current;
+      void rv.play().catch(() => {});
+    }
+  }, [stereoMode]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -76,6 +88,9 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
       }
       if (videoRef.current) {
         videoRef.current.srcObject = null;
+      }
+      if (rightVideoRef.current) {
+        rightVideoRef.current.srcObject = null;
       }
       onVideoReadyRef.current(null);
     };
@@ -125,7 +140,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
         const desiredFacing = lensMode === 'front' ? 'user' : 'environment';
         let stream: MediaStream;
 
-        // If we already know the exact deviceId for rear-ultra or rear-wide, open it directly
         if (lensMode === 'rear-ultra' && ultraWideIdRef.current) {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
@@ -142,7 +156,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
             video: buildVideoConstraints({ facingMode: desiredFacing }),
           });
 
-          // First permission grant: scan all iPhone rear lenses so we can upgrade to 0.5x Ultra-Wide
           if (!devicesScannedRef.current) {
             await scanRearLenses();
             if (
@@ -161,7 +174,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
                     }),
                   });
                 } catch {
-                  // Fallback back to standard rear camera if exact device fails
                   stream = await navigator.mediaDevices.getUserMedia({
                     audio: false,
                     video: buildVideoConstraints({ facingMode: 'environment' }),
@@ -177,7 +189,6 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
           return;
         }
 
-        // If device supports optical zoom < 1.0 on a virtual multi-cam, zoom out to widest FOV
         const videoTrack = stream.getVideoTracks()[0];
         if (lensMode === 'rear-ultra' && videoTrack?.getCapabilities) {
           try {
@@ -199,6 +210,10 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
         if (video) {
           video.srcObject = stream;
           await video.play();
+          if (rightVideoRef.current) {
+            rightVideoRef.current.srcObject = stream;
+            void rightVideoRef.current.play().catch(() => {});
+          }
           onVideoReadyRef.current(video);
           onStatusChangeRef.current('active');
 
@@ -236,15 +251,31 @@ export const CameraPassthrough: React.FC<CameraPassthroughProps> = ({
   const isMirrored = lensMode === 'front';
 
   return (
-    <div className="nova-passthrough-layer" aria-hidden="true">
+    <div
+      className={`nova-passthrough-layer ${stereoMode ? 'is-stereo' : ''}`}
+      aria-hidden="true"
+    >
       <div className="nova-fallback-environment" />
       <video
         ref={videoRef}
-        className={`nova-camera-video ${isMirrored ? 'is-mirrored' : ''}`}
+        className={`nova-camera-video ${isMirrored ? 'is-mirrored' : ''} ${
+          stereoMode ? 'is-left-eye' : ''
+        }`}
         playsInline
         muted
         autoPlay
       />
+      {stereoMode && (
+        <video
+          ref={rightVideoRef}
+          className={`nova-camera-video is-right-eye ${
+            isMirrored ? 'is-mirrored' : ''
+          }`}
+          playsInline
+          muted
+          autoPlay
+        />
+      )}
       <div className="nova-passthrough-vignette" />
     </div>
   );

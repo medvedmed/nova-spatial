@@ -73,7 +73,8 @@ export class MediaPipeHandTracker {
 
   public processVideoFrame(
     video: HTMLVideoElement,
-    mirrored: boolean
+    mirrored: boolean,
+    stereoMode = false
   ): HandTrackingFrame | null {
     if (!this.landmarker || this.status !== 'ready') return null;
     if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
@@ -116,13 +117,14 @@ export class MediaPipeHandTracker {
       };
     }
 
-    // Exact object-fit: cover mapping from raw camera frame to CSS viewport
+    // Exact object-fit: cover mapping from raw camera frame to eye viewport (half-width in stereo VR)
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     const sw = window.innerWidth || vw;
     const sh = window.innerHeight || vh;
+    const eyeW = stereoMode ? sw * 0.5 : sw;
     const videoAspect = vw / vh;
-    const screenAspect = sw / sh;
+    const screenAspect = eyeW / sh;
     const scaleX = videoAspect > screenAspect ? videoAspect / screenAspect : 1;
     const scaleY = videoAspect < screenAspect ? screenAspect / videoAspect : 1;
 
