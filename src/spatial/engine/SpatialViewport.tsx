@@ -112,6 +112,7 @@ interface SpatialViewportProps {
   videoElRef: React.MutableRefObject<HTMLVideoElement | null>;
   isMirrored: boolean;
   stereoMode: boolean;
+  vrZoom?: number;
   gyroEnabled: boolean;
   showHandDebug: boolean;
   recenterSignal: number;
@@ -134,6 +135,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   videoElRef,
   isMirrored,
   stereoMode,
+  vrZoom = 1,
   gyroEnabled,
   showHandDebug,
   recenterSignal,
@@ -195,6 +197,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
   isMirroredRef.current = isMirrored;
   const stereoModeRef = useRef(stereoMode);
   stereoModeRef.current = stereoMode;
+  const vrZoomRef = useRef(vrZoom);
+  vrZoomRef.current = vrZoom;
 
   // Camera orientation refs
   const touchLookRef = useRef({
@@ -551,7 +555,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       if (isStereo) {
         const eyeW = Math.max(1, Math.floor(w * 0.5));
         const eyeAspect = eyeW / Math.max(1, h);
-        const stereoFov = 62;
+        // 84° FOV matches smartphone VR magnifying lenses (e.g. VR SHINECON)
+        const stereoFov = 84;
 
         camera.aspect = eyeAspect;
         camera.fov = stereoFov;
@@ -614,7 +619,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
      * Collects ALL interactive controls + middle bottom grab bars in EXACT 2D screen coordinates:
      * - For 3D CSS3D windows: uses exact Three.js matrixWorld + PerspectiveCamera projection
      *   (100% immune to iOS Safari's broken getBoundingClientRect on CSS matrix3d elements!).
-     * - For flat screen-space HUD / Search Sheet: uses standard getBoundingClientRect().
+     * - For flat screen-space HUD / VR Quick Dock / Search Sheet: uses standard getBoundingClientRect().
      */
     const collectSpatialTargets = (
       viewportW: number,
@@ -622,7 +627,10 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       projCamera: THREE.PerspectiveCamera
     ): SpatialTargetCandidate[] => {
       const results: SpatialTargetCandidate[] = [];
-      const searchSheet = document.querySelector<HTMLElement>('.nova-search-sheet');
+      const searchSheet =
+        document.querySelector<HTMLElement>(
+          '.nova-search-sheet-eye.is-left-eye .nova-search-sheet'
+        ) ?? document.querySelector<HTMLElement>('.nova-search-sheet');
 
       // When floating Search Sheet is open, ONLY target its flat screen-space controls
       if (searchSheet) {
@@ -648,9 +656,9 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
         return results;
       }
 
-      // 1. Flat fixed HUD controls (Dock & top status bar)
+      // 1. Flat fixed HUD controls (Mono Dock / Status Bar + Dual-Eye VR Quick Dock)
       const hudEls = document.querySelectorAll<HTMLElement>(
-        '.nova-launcher-dock.is-visible button, .nova-status-bar button'
+        '.nova-launcher-dock.is-visible button, .nova-status-bar button, .nova-vr-dock.is-left-eye button'
       );
       let hudIdx = 0;
       for (const el of hudEls) {
@@ -888,7 +896,8 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
           WINDOW_CONSTRAINTS.minScale,
           WINDOW_CONSTRAINTS.maxScale
         );
-        const s = CSS3D_BASE_SCALE * clampedScale;
+        const lensFactor = isStereo ? 0.82 * vrZoomRef.current : 1;
+        const s = CSS3D_BASE_SCALE * clampedScale * lensFactor;
         obj.scale.set(s, s, s);
 
         if (isStereo) {
@@ -929,7 +938,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
       }
       if (remote.backJustPressed) {
         const closeSheetBtn = document.querySelector<HTMLButtonElement>(
-          '.nova-search-sheet [aria-label="Close Search"]'
+          '.nova-search-sheet [aria-label="Close search bar"]'
         );
         if (closeSheetBtn) {
           closeSheetBtn.click();
@@ -1741,6 +1750,7 @@ export const SpatialViewport: React.FC<SpatialViewportProps> = ({
             isHandHovered={hoveredWindowId === win.id}
             isHandGrabbed={grabbedWindowId === win.id}
             isHandResizing={resizingWindowId === win.id}
+            stereoMode={stereoMode}
             onFocus={onFocusWindow}
             onClose={onCloseWindow}
             onToggleMode={handleToggleWindowModeSeamless}

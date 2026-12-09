@@ -10,6 +10,7 @@ interface SpatialWindowFrameProps {
   isHandHovered: boolean;
   isHandGrabbed: boolean;
   isHandResizing: boolean;
+  stereoMode?: boolean;
   onFocus: (id: string) => void;
   onClose: (id: string) => void;
   onToggleMode: (id: string) => void;
@@ -27,6 +28,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
   isHandHovered,
   isHandGrabbed,
   isHandResizing,
+  stereoMode = false,
   onFocus,
   onClose,
   onToggleMode,
@@ -98,6 +100,7 @@ export const SpatialWindowFrame: React.FC<SpatialWindowFrameProps> = ({
         {win.appType === 'browser' ? (
           <BrowserWindow
             initialUrl={win.appState?.url}
+            stereoMode={stereoMode}
             onUrlChange={(url) =>
               onAppStateChange(win.id, { ...win.appState, url })
             }

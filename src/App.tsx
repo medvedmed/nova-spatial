@@ -12,6 +12,11 @@ import {
   X,
   RotateCw,
   Gamepad2,
+  Globe,
+  Film,
+  Crosshair,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   CameraPassthrough,
@@ -70,6 +75,7 @@ export function App() {
 
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [stereoMode, setStereoMode] = useState(false);
+  const [vrZoom, setVrZoom] = useState(1.0);
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
@@ -489,6 +495,7 @@ export function App() {
           videoElRef={videoElRef}
           isMirrored={lensMode === 'front'}
           stereoMode={stereoMode}
+          vrZoom={vrZoom}
           gyroEnabled={gyroEnabled}
           showHandDebug={showHandDebug}
           recenterSignal={recenterSignal}
@@ -602,17 +609,86 @@ export function App() {
         </header>
       )}
 
-      {/* Stereo VR Headset Controls: unobtrusive Exit VR pill on the center seam */}
+      {/* Stereo VR Headset Controls: unobtrusive Exit VR pill on top seam + Dual-Eye Quick Dock */}
       {spatialStarted && stereoMode && (
-        <button
-          type="button"
-          className="nova-vr-exit-btn"
-          onClick={handleToggleStereo}
-          title="Exit VR Split-Screen"
-        >
-          <X size={13} />
-          <span>Exit VR</span>
-        </button>
+        <>
+          <button
+            type="button"
+            className="nova-vr-exit-btn"
+            onClick={handleToggleStereo}
+            title="Exit VR Split-Screen"
+          >
+            <X size={13} />
+            <span>Exit VR</span>
+          </button>
+
+          {(['left', 'right'] as const).map((eye) => (
+            <div
+              key={eye}
+              className={`nova-vr-dock is-${eye}-eye`}
+              aria-hidden={eye === 'right'}
+            >
+              <button
+                type="button"
+                className="nova-vr-dock-btn"
+                data-spatial-label="Browser"
+                onClick={() => handleLaunchApp('browser')}
+              >
+                <Globe size={12} />
+                <span>Browser</span>
+              </button>
+              <button
+                type="button"
+                className="nova-vr-dock-btn"
+                data-spatial-label="Video"
+                onClick={() => handleLaunchApp('video')}
+              >
+                <Film size={12} />
+                <span>Video</span>
+              </button>
+              <button
+                type="button"
+                className="nova-vr-dock-btn is-icon-only"
+                data-spatial-label="Smaller"
+                title="Zoom Out (Magnifying Lens)"
+                onClick={() =>
+                  setVrZoom((z) => Math.max(0.65, Math.round((z - 0.1) * 10) / 10))
+                }
+              >
+                <ZoomOut size={13} />
+              </button>
+              <button
+                type="button"
+                className="nova-vr-dock-btn is-icon-only"
+                data-spatial-label="Larger"
+                title="Zoom In (Magnifying Lens)"
+                onClick={() =>
+                  setVrZoom((z) => Math.min(1.35, Math.round((z + 0.1) * 10) / 10))
+                }
+              >
+                <ZoomIn size={13} />
+              </button>
+              <button
+                type="button"
+                className="nova-vr-dock-btn is-icon-only"
+                data-spatial-label="Center"
+                title="Recenter 3D Room"
+                onClick={() => setRecenterSignal((s) => s + 1)}
+              >
+                <Crosshair size={13} />
+              </button>
+              <button
+                type="button"
+                className="nova-vr-dock-btn is-icon-only is-danger"
+                data-spatial-label="Exit VR"
+                title="Exit VR Mode"
+                onClick={handleToggleStereo}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+        </>
       )}
 
       {spatialStarted && stereoMode && isPortrait && (

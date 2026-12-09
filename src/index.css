@@ -1470,6 +1470,99 @@ body,
   pointer-events: none;
 }
 
+/* Dual-Eye VR Quick Dock (positioned inside the sharp lower-center sweet spot of each magnifying lens) */
+.nova-vr-dock {
+  position: fixed;
+  bottom: 14%;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(14, 18, 28, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+}
+
+.nova-vr-dock.is-left-eye {
+  left: 25%;
+}
+
+.nova-vr-dock.is-right-eye {
+  left: 75%;
+  pointer-events: none;
+}
+
+.nova-vr-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f0f9ff;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nova-vr-dock-btn.is-icon-only {
+  width: 28px;
+  padding: 0;
+}
+
+.nova-vr-dock-btn.is-danger {
+  background: rgba(248, 113, 113, 0.22);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+/* Dual-Eye VR Search Sheet (centered in each magnifying lens sweet spot) */
+.nova-search-sheet-backdrop.is-stereo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.nova-search-sheet-eye {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.nova-search-sheet-eye.is-left-eye {
+  left: 0;
+}
+
+.nova-search-sheet-eye.is-right-eye {
+  left: 50%;
+  pointer-events: none;
+}
+
+.nova-search-sheet-eye .nova-search-sheet {
+  width: 360px;
+  max-width: 96%;
+  transform: scale(0.76);
+  transform-origin: center center;
+  padding: 12px;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .nova-portal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

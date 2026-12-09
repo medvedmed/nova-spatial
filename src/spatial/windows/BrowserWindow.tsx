@@ -21,6 +21,7 @@ import {
 
 interface BrowserWindowProps {
   initialUrl?: string;
+  stereoMode?: boolean;
   onUrlChange?: (url: string) => void;
 }
 
@@ -106,6 +107,7 @@ function isLikelyEmbedBlocked(url: string): boolean {
 
 export const BrowserWindow: React.FC<BrowserWindowProps> = ({
   initialUrl = 'nova://start',
+  stereoMode = false,
   onUrlChange,
 }) => {
   const normalizedInitial =
@@ -482,134 +484,155 @@ export const BrowserWindow: React.FC<BrowserWindowProps> = ({
         )}
       </div>
 
-      {/* Flat Screen-Space Floating Glass Search & URL Sheet (iPhone keyboard + Hand-Pinch Keyboard!) */}
+      {/* Flat Screen-Space Floating Glass Search & URL Sheet (Dual-Eye in VR Mode!) */}
       {searchOpen &&
         createPortal(
-          <div
-            className="nova-search-sheet-backdrop"
-            onClick={() => setSearchOpen(false)}
-          >
-            <div
-              className="nova-search-sheet"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="nova-search-sheet-header">
-                <span>Search or Enter Website</span>
-                <div className="nova-search-sheet-actions">
-                  <button
-                    type="button"
-                    className={`nova-sheet-icon-btn ${
-                      showSpatialKeys ? 'is-active' : ''
-                    }`}
-                    onClick={() => setShowSpatialKeys((v) => !v)}
-                    title="Toggle On-Screen Spatial Hand Keyboard"
-                  >
-                    <Keyboard size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="nova-sheet-icon-btn"
-                    onClick={() => setSearchOpen(false)}
-                    aria-label="Close search bar"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              </div>
-
-              <form className="nova-search-sheet-form" onSubmit={handleSheetSubmit}>
-                <Search size={16} className="nova-url-icon" />
-                <input
-                  ref={nativeInputRef}
-                  type="text"
-                  inputMode="url"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  className="nova-search-sheet-input"
-                  value={draftQuery}
-                  onChange={(e) => setDraftQuery(e.target.value)}
-                  placeholder="Type website or search term..."
-                />
-                {draftQuery && (
-                  <button
-                    type="button"
-                    className="nova-sheet-clear-btn"
-                    onClick={() => setDraftQuery('')}
-                    aria-label="Clear text"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-                <button type="submit" className="nova-search-sheet-go">
-                  Go
-                </button>
-              </form>
-
-              <div className="nova-search-quick-row">
-                {EMBEDDABLE_QUICK_LINKS.map((item) => (
-                  <button
-                    key={item.url}
-                    type="button"
-                    className="nova-search-chip"
-                    onClick={() => navigateTo(item.url)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Optional Spatial Hand-Pinch Keyboard (lets you type without touching the screen!) */}
-              {showSpatialKeys && (
-                <div className="nova-spatial-keyboard">
-                  {KEY_ROWS.map((row, rIdx) => (
-                    <div key={rIdx} className="nova-key-row">
-                      {row.map((ch) => (
-                        <button
-                          key={ch}
-                          type="button"
-                          className="nova-key-btn"
-                          onClick={() => setDraftQuery((q) => q + ch)}
-                        >
-                          {ch}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                  <div className="nova-key-row">
+          (() => {
+            const renderCard = (isClone = false) => (
+              <div
+                className="nova-search-sheet"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="nova-search-sheet-header">
+                  <span>Search or Enter Website</span>
+                  <div className="nova-search-sheet-actions">
                     <button
                       type="button"
-                      className="nova-key-btn is-wide"
-                      onClick={() => setDraftQuery((q) => q + '.com')}
+                      className={`nova-sheet-icon-btn ${
+                        showSpatialKeys ? 'is-active' : ''
+                      }`}
+                      onClick={() => setShowSpatialKeys((v) => !v)}
+                      title="Toggle On-Screen Spatial Hand Keyboard"
                     >
-                      .com
+                      <Keyboard size={15} />
                     </button>
                     <button
                       type="button"
-                      className="nova-key-btn is-space"
-                      onClick={() => setDraftQuery((q) => q + ' ')}
+                      className="nova-sheet-icon-btn"
+                      onClick={() => setSearchOpen(false)}
+                      aria-label="Close search bar"
                     >
-                      Space
-                    </button>
-                    <button
-                      type="button"
-                      className="nova-key-btn is-wide"
-                      onClick={() => setDraftQuery((q) => q.slice(0, -1))}
-                      aria-label="Backspace"
-                    >
-                      <Delete size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="nova-key-btn is-go"
-                      onClick={() => navigateTo(draftQuery)}
-                    >
-                      <CornerDownLeft size={14} />
+                      <X size={15} />
                     </button>
                   </div>
                 </div>
-              )}
-            </div>
-          </div>,
+
+                <form className="nova-search-sheet-form" onSubmit={handleSheetSubmit}>
+                  <Search size={16} className="nova-url-icon" />
+                  <input
+                    ref={isClone ? undefined : nativeInputRef}
+                    type="text"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    className="nova-search-sheet-input"
+                    value={draftQuery}
+                    onChange={(e) => setDraftQuery(e.target.value)}
+                    placeholder="Type website or search term..."
+                  />
+                  {draftQuery && (
+                    <button
+                      type="button"
+                      className="nova-sheet-clear-btn"
+                      onClick={() => setDraftQuery('')}
+                      aria-label="Clear text"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                  <button type="submit" className="nova-search-sheet-go">
+                    Go
+                  </button>
+                </form>
+
+                <div className="nova-search-quick-row">
+                  {EMBEDDABLE_QUICK_LINKS.map((item) => (
+                    <button
+                      key={item.url}
+                      type="button"
+                      className="nova-search-chip"
+                      onClick={() => navigateTo(item.url)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                {showSpatialKeys && (
+                  <div className="nova-spatial-keyboard">
+                    {KEY_ROWS.map((row, rIdx) => (
+                      <div key={rIdx} className="nova-key-row">
+                        {row.map((ch) => (
+                          <button
+                            key={ch}
+                            type="button"
+                            className="nova-key-btn"
+                            onClick={() => setDraftQuery((q) => q + ch)}
+                          >
+                            {ch}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    <div className="nova-key-row">
+                      <button
+                        type="button"
+                        className="nova-key-btn is-wide"
+                        onClick={() => setDraftQuery((q) => q + '.com')}
+                      >
+                        .com
+                      </button>
+                      <button
+                        type="button"
+                        className="nova-key-btn is-space"
+                        onClick={() => setDraftQuery((q) => q + ' ')}
+                      >
+                        Space
+                      </button>
+                      <button
+                        type="button"
+                        className="nova-key-btn is-wide"
+                        onClick={() => setDraftQuery((q) => q.slice(0, -1))}
+                        aria-label="Backspace"
+                      >
+                        <Delete size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="nova-key-btn is-go"
+                        onClick={() => navigateTo(draftQuery)}
+                      >
+                        <CornerDownLeft size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+
+            return (
+              <div
+                className={`nova-search-sheet-backdrop ${stereoMode ? 'is-stereo' : ''}`}
+                onClick={() => setSearchOpen(false)}
+              >
+                {stereoMode ? (
+                  <>
+                    <div className="nova-search-sheet-eye is-left-eye">
+                      {renderCard(false)}
+                    </div>
+                    <div
+                      className="nova-search-sheet-eye is-right-eye"
+                      aria-hidden="true"
+                    >
+                      {renderCard(true)}
+                    </div>
+                  </>
+                ) : (
+                  renderCard(false)
+                )}
+              </div>
+            );
+          })(),
           document.body
         )}
     </div>
